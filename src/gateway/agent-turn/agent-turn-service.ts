@@ -406,6 +406,7 @@ export function createAgentTurnService(
                   ? normalizeOptionalString(principal?.internal?.pluginRuntimeOwnerId)
                   : undefined,
               expectedExistingSessionId,
+              peerInput: preflight.inputProvenance?.sourceTool === "sessions_send",
               requestedSessionId,
               fallbackSessionId,
             });

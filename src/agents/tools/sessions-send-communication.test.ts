@@ -5,6 +5,7 @@ import * as runtimeConfig from "../../config/config.js";
 import { loadSessionEntry, replaceSessionEntry } from "../../config/sessions/session-accessor.js";
 import { upsertSessionEntryCore } from "../../config/sessions/session-accessor.sqlite-entry.js";
 import { runSessionRegistryMaintenanceForStore } from "../../config/sessions/session-registry-maintenance.js";
+import type { SessionSourceAssertion } from "../../config/sessions/session-source-authority.js";
 import type { InternalSessionEntry as SessionEntry } from "../../config/sessions/types.js";
 import type { OpenClawConfig } from "../../config/types.openclaw.js";
 import { makeCronJob } from "../../cron/delivery.test-helpers.js";
@@ -12,6 +13,7 @@ import type { CronStoredJob } from "../../cron/types.js";
 import { bindInProcessSubagentResume } from "../../gateway/in-process-subagent-resume.js";
 import { readSessionSendDeliveryAdmission } from "../../gateway/session-send-delivery.js";
 import { claimAgentRunContext, releaseAgentRunContext } from "../../infra/agent-run-registry.js";
+import { chatRef } from "../../sessions/chat-ref.js";
 import {
   communicationEntryBinding,
   type CommunicationEndpoint,
@@ -466,6 +468,44 @@ describe("sessions_send communication boundary", () => {
     using gate = await openGate({ ...input, inputProvenance });
     await gate.callGateway(agentRequest(input, { idempotencyKey: "saved-peer", inputProvenance }));
     expect(input.callGateway).toHaveBeenCalledOnce();
+  });
+
+  it("admits the triggering peer after a reset of the same chat and fences a different chat", async () => {
+    const target = endpoint("target", { lifecycleRevision: "before" });
+    const input = operation(endpoint("source"), target);
+    input.callGateway.mockImplementation(async (request) => {
+      const guard = request.sessionMutationCommitGuard as SessionSourceAssertion;
+      const previous = target.entry!;
+      const rolled: SessionEntry = { ...previous, lifecycleRevision: "rolled" };
+      changed(input, {
+        storePath: target.storePath,
+        facts: {
+          kind: "entry",
+          previousSessionId: previous.previousSessionId,
+          sessionId: previous.sessionId ?? "target",
+          category: null,
+          clearMembers: false,
+          communicationBinding: communicationEntryBinding(rolled),
+          lifecycleChanged: true,
+        },
+      });
+      expect(() => guard()).toThrow("Session communication state changed before admission.");
+      const chat = chatRef({
+        agentId: target.agentId,
+        storePath: target.storePath,
+        sessionKey: target.sessionKey,
+      });
+      guard.onSessionResetCommitted?.(chat, rolled);
+      expect(() => guard()).not.toThrow();
+      expect(() =>
+        guard.onSessionResetCommitted?.(chatRef({ ...chat, sessionKey: "other" }), {
+          ...rolled,
+          sessionId: "other",
+        }),
+      ).toThrow("Reset no longer names the admitted communication target.");
+    });
+    using gate = await openGate(input);
+    await gate.callGateway(agentRequest(input));
   });
 
   it.each([
