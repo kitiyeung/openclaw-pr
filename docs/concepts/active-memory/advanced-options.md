@@ -44,6 +44,12 @@ either `NONE` or compact user-fact context for the main model:
 promptOverride: "You are a memory search agent. Return NONE or one compact user fact."
 ```
 
+A `NONE` alone on the first or last line of a reply means no memory, unless a
+heading or a `label:` line stands above a last-line `NONE`. If your own
+`promptOverride` lets the model explain a `NONE` answer in another form, ask it to
+end the reply with `[[NONE]]` alone on the last line. Without that line, the
+explanation is added to the conversation as a memory.
+
 ## Transcript persistence
 
 Blocking sub-agent runs keep their runtime transcript in the agent's SQLite
