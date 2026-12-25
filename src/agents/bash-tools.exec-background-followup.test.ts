@@ -60,6 +60,7 @@ import {
   getSession,
   openExecYieldResume,
   waitForExecScope,
+  markRunAnswersRequest,
 } from "./bash-process-registry.js";
 import { resetProcessRegistryForTests } from "./bash-process-registry.test-support.js";
 import { awaitExecsForYield, listYieldAwaitableExecs } from "./bash-tools.exec-notify.js";
@@ -1202,6 +1203,31 @@ test.for(["before settlement", "after a later wait"])(
     expect(model).toHaveBeenCalledOnce();
   },
 );
+
+test("tells a run that answers a waiting request to yield instead of ending the turn", async ({
+  signal,
+}) => {
+  const sessionKey = "agent:main:a2a:default:direct:peer:waiting";
+  await seedOrigin(sessionKey);
+  const exec = backgroundExec(sessionKey, {
+    agentId: "main",
+    runId: "request-run",
+    sessionsYieldAvailabilityRef: { value: true },
+  });
+  const unmark = markRunAnswersRequest("request-run");
+  const release = path.join(state.workspaceDir, "release-request");
+  try {
+    const started = runningSession((await exec("request", waitForRelease(release))).details);
+    expect(started.followUp).toContain(
+      "The waiting request receives this turn's reply as its final result, so if only waiting remains, call sessions_yield now",
+    );
+    expect(started.followUp).not.toContain("end this turn");
+  } finally {
+    unmark();
+    await fs.writeFile(release, "release");
+    await withinTest(waitForExecScope(sessionKey), signal);
+  }
+});
 
 test("resumes a yielded cron run in place with the exit instead of a session event", async ({
   signal,
