@@ -216,6 +216,8 @@ The per-file staging limit is at least 50 MiB. Explicitly raising
 raises this limit; account settings override channel settings. Local workspace
 copies stream from disk. SSH and remote workspace transfers still buffer each file.
 
+An `operator.admin` can watch a running browser from the session's **Desktop** pane, or choose **Take control**. This needs `headless: false` and `noVncEnabled: true`. See [Sandboxed browser](/gateway/sandboxing/docker-backend#sandboxed-browser).
+
 **`docker.binds`** mounts additional host directories; global and per-agent binds are merged.
 
 **Sandboxed browser** (`sandbox.browser.enabled`, default `false`): Chromium + CDP in a container. Does not require `browser.enabled` in `openclaw.json`.

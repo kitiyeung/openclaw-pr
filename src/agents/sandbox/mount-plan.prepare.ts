@@ -50,6 +50,8 @@ export type SandboxMountPlanInput = {
   binds?: readonly string[];
   tmpfs?: readonly string[];
   readOnlyResourceMounts?: readonly { hostPath: string; containerPath: string }[];
+  /** Plan the mounts of a running container without creating missing mountpoints. */
+  inspectOnly?: true;
 };
 
 export async function prepareSandboxMountPlanFilesystem(
@@ -61,6 +63,7 @@ export async function prepareSandboxMountPlanFilesystem(
   const relativeSkillMount = `${MATERIALIZED_SANDBOX_SKILLS_WORKSPACE}/skills`;
   const skillTarget = normalizeMountContainerPath(`${params.workdir}/${relativeSkillMount}`);
   const managedSkillMount =
+    !params.inspectOnly &&
     params.workspaceSource === "managed-worktree" &&
     selection.readOnlyWorkspaceSkillMounts.some((mount) => mount.containerPath === skillTarget)
       ? path.join(params.workspaceDir, relativeSkillMount)
@@ -68,7 +71,7 @@ export async function prepareSandboxMountPlanFilesystem(
   const ancestors = resolveProtectedMountAncestors(selection.mounts).filter(
     (ancestor) => !namespace || !gatewaySourceIsReadOnly(namespace, ancestor.hostPath),
   );
-  for (const ancestor of ancestors) {
+  for (const ancestor of params.inspectOnly ? [] : ancestors) {
     if (managedSkillMount && isPathInside(ancestor.hostPath, managedSkillMount)) {
       continue;
     }
