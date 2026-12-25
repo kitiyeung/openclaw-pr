@@ -2,7 +2,11 @@ import "./server-node-events.test-support.js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { createDeferred } from "../../test/helpers/promise.js";
 import type { SessionEventOutcome } from "../auto-reply/reply/session-event-contract.js";
-import { peekSystemEvents, resetSystemEventsForTest } from "../infra/system-events.js";
+import {
+  peekSystemEventEntries,
+  peekSystemEvents,
+  resetSystemEventsForTest,
+} from "../infra/system-events.js";
 import { resetGatewayWorkAdmission } from "../process/gateway-work-admission.js";
 import { handleNodeEvent } from "./server-node-events.js";
 
@@ -126,5 +130,44 @@ describe("posted notification updates", () => {
     expect(warn).toHaveBeenCalledWith("notification event not delivered node=phone-a: cancelled");
 
     await expect(notify({ key: "third", text: "Refused" })).rejects.toThrow("pairing changed");
+  });
+
+  it("wake once for an ongoing key and queue later updates and the removal quietly", async () => {
+    const { notify } = phone("phone-nav");
+    const drain = () => resetSystemEventsForTest();
+    await notify({ isOngoing: true, text: "200 m" });
+    drain();
+    await notify({ isOngoing: true, text: "150 m" });
+    await notify({ isOngoing: true, text: "100 m" });
+
+    expect(handoff).toHaveBeenCalledTimes(1);
+    expect(pendingLines()).toEqual(['Notification posted (node=phone-nav): key="ongoing": 100 m']);
+
+    await notify({ change: "removed", isOngoing: true });
+    expect(handoff).toHaveBeenCalledTimes(1);
+
+    await notify({ isOngoing: true, text: "300 m" });
+    expect(handoff).toHaveBeenCalledTimes(2);
+  });
+
+  it("keep a pending ongoing wake alive and wake again after ten quiet minutes", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      const { notify } = phone("phone-gap");
+      await notify({ isOngoing: true, text: "1" });
+      // The turn is still pending, so an update replaces it with a new wake.
+      realQueue.claimSystemEventTurn(sessionKey, peekSystemEventEntries(sessionKey), () => {});
+      await notify({ isOngoing: true, text: "1b" });
+      expect(handoff).toHaveBeenCalledTimes(2);
+      resetSystemEventsForTest();
+      vi.advanceTimersByTime(9 * 60_000);
+      await notify({ isOngoing: true, text: "2" });
+      expect(handoff).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(11 * 60_000);
+      await notify({ isOngoing: true, text: "3" });
+      expect(handoff).toHaveBeenCalledTimes(3);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

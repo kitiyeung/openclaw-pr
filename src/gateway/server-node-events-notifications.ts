@@ -13,6 +13,7 @@ import { withSystemEventOwner } from "../infra/system-event-ownership.js";
 import {
   consumeSelectedSystemEventEntries,
   enqueueSystemEventEntry,
+  isSystemEventTurnOwned,
 } from "../infra/system-events.js";
 import { wrapExternalContent } from "../security/external-content.js";
 import { resolveAgentHarnessSessionContextError } from "../sessions/agent-harness-session-key.js";
@@ -35,6 +36,11 @@ import { loadGatewaySessionEntryReadOnlyInWorker } from "./session-utils-store-w
 
 const MAX_NOTIFICATION_EVENT_TEXT_CHARS = 120;
 const latestPostedUpdates = new Map<string, string | undefined>();
+
+// An ongoing notification (navigation, a download) reposts one key on every change. Only its
+// first post starts a turn; what follows within this window waits for the next turn.
+const ONGOING_QUIET_WINDOW_MS = 10 * 60_000;
+const wokenOngoingNotifications = new Map<string, { atMs: number; wakeId?: string }>();
 
 export async function handleNodeNotificationEvent(
   ctx: NodeEventContext,
@@ -131,8 +137,28 @@ export async function handleNodeNotificationEvent(
     },
     agentId,
   );
+  const ongoingKey = [sessionKey, nodeId, key].join("\u0000");
+  const now = Date.now();
+  const woken = wokenOngoingNotifications.get(ongoingKey);
+  // A wake that is still pending is replaced by a new wake: a passive replacement would cancel it.
+  const holdBack =
+    woken !== undefined &&
+    now - woken.atMs < ONGOING_QUIET_WINDOW_MS &&
+    !(posted && isSystemEventTurnOwned(sessionKey, { id: woken.wakeId, text: "", ts: 0 }));
+  if (!posted) {
+    wokenOngoingNotifications.delete(ongoingKey);
+  }
   const occurrence = enqueueSystemEventEntry(summary, eventOptions);
+  if (holdBack) {
+    if (posted) {
+      woken.atMs = now;
+    }
+    return undefined;
+  }
   if (occurrence) {
+    if (posted && obj.isOngoing === true) {
+      wokenOngoingNotifications.set(ongoingKey, { atMs: now, wakeId: occurrence.id });
+    }
     const latestKey = [
       sessionKey,
       occurrence.contextKey,
@@ -165,6 +191,8 @@ export async function handleNodeNotificationEvent(
         if (!accepted.cause && replaced()) {
           return undefined;
         }
+        // No turn started, so the next post of this key must still wake.
+        wokenOngoingNotifications.delete(ongoingKey);
         throw new Error(accepted.error);
       }
       void receipt.settled.then((outcome) => {
@@ -177,6 +205,7 @@ export async function handleNodeNotificationEvent(
         }
       });
     } catch (error) {
+      wokenOngoingNotifications.delete(ongoingKey);
       forget();
       consumeSelectedSystemEventEntries(eventOptions.sessionKey, [occurrence]);
       throw error;
