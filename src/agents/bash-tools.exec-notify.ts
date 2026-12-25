@@ -50,6 +50,7 @@ import {
   listYieldAwaitableExecs,
   markExitNoticeAdopted,
   markProcessAwaitedByYield,
+  runAnswersRequest,
   processSessionInstanceId,
   recordNotifyOnExitRemoval,
   settleNotifyOnExit,
@@ -98,6 +99,8 @@ export function prepareExecExitNotification(
     (target) => {
       if (oneShot && sessionsYieldAvailable) {
         session.exitWakeAfterYield = true;
+      } else if (sessionsYieldAvailable && runAnswersRequest(session.startedByRunId)) {
+        session.requestAwaitsReply = true;
       }
       bindGatewayContextResolver(target, gatewayContextResolver);
       session.notifySessionTarget = target;
