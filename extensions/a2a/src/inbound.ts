@@ -114,7 +114,8 @@ export async function dispatchA2aInbound(params: {
 
   const settle = async (payloads: readonly ReplyPayload[], completion: RunCompletion) => {
     if (completion.kind !== "completed") {
-      await params.store.fail(params.taskId, `Agent run ${completion.kind}`);
+      const notice = completion.kind === "failed" ? completion.notice : undefined;
+      await params.store.fail(params.taskId, notice ?? `Agent run ${completion.kind}`);
       return;
     }
     const text = payloads
@@ -167,10 +168,15 @@ export async function dispatchA2aInbound(params: {
       ctxPayload,
       delivery: {
         deliver: async (payload, info) => {
-          if (info.kind === "final" && !completionRetained) {
+          // The task still waits, so this reply is not its answer and must not count as sent.
+          if (completionRetained) {
+            return { visibleReplySent: false, suppression: { reason: "channel_transform" } };
+          }
+          if (info.kind === "final") {
             run.finals.push(payload);
             await params.store.complete(params.taskId, payload.text);
           }
+          return undefined;
         },
         onError: (error) => {
           if (completionRetained) {

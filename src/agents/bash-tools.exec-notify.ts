@@ -4,6 +4,7 @@ import type {
   SessionEventOptions,
   SessionEventOutcome,
   SessionEventTarget,
+  YieldedSourceReply,
 } from "../auto-reply/reply/session-event-contract.js";
 import { captureSessionEventTargetForHost as captureSessionEventTarget } from "../auto-reply/reply/session-event-handoff.js";
 import { readSessionEventTargetOperatorAuthority } from "../auto-reply/reply/session-event-target.js";
@@ -653,10 +654,15 @@ async function notifyOnExit(
             );
           }
           beginNotifyOnExit(session);
+          const sourceReplies = new Set<YieldedSourceReply>();
           void wakeOwedExec(
             owed,
             {
               ...eventOptions,
+              readYieldedSourceReplies: () => {
+                session.yieldedSourceReplies?.forEach((reply) => sourceReplies.add(reply));
+                return sourceReplies;
+              },
               expectedTarget: admitted?.target ?? target,
             },
             (cancel) => recordNotifyOnExitRemoval(session, cancel),

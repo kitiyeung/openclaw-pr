@@ -53,6 +53,10 @@ import { projectToolGrant } from "../../shared/tool-grant.js";
 import { readAgentDeletionJournalStatusInWorker } from "../../state/agent-deletion-journal.read.js";
 import type { DeliveryContext } from "../../utils/delivery-context.types.js";
 import { normalizeMessageChannel } from "../../utils/message-channel.js";
+import type {
+  QueuedFollowupReplyBatch,
+  QueuedFollowupReplyDelivery,
+} from "../get-reply-options.types.js";
 import { normalizeEffectiveReplyTarget } from "./effective-reply-route.js";
 import type { NormalizeReplySkipReason } from "./normalize-reply-skip-reason.js";
 import {
@@ -518,6 +522,9 @@ export function enqueueSessionEventForHost(
         return;
       }
       const { status } = terminal;
+      if (status === "completed") {
+        await delivery.confirmSources();
+      }
       if (
         options.scheduledAutomation &&
         status === "failed" &&
@@ -593,6 +600,25 @@ export function enqueueSessionEventForHost(
     onDelivered: () => setExecRequestOwnersUnansweredUserReply(input.execRequestOwners, false),
   });
   const deliver = delivery.deliver;
+  const sources = () => [...(options.readYieldedSourceReplies?.() ?? [])];
+  let handedOff = false;
+  const answerSourcesOr = (fallback: QueuedFollowupReplyDelivery): QueuedFollowupReplyDelivery =>
+    Object.assign(
+      async (batch: QueuedFollowupReplyBatch) => {
+        if (!handedOff || !sources().length) {
+          return fallback(batch);
+        }
+        await Promise.all(sources().map(async (reply) => reply.deliver(batch)));
+      },
+      {
+        ownsCompletion: (channel: string | undefined) =>
+          sources().some((reply) => reply.deliver.ownsCompletion?.(channel)),
+        onYielded: (runId: string) => {
+          handedOff = true;
+          sources().forEach((reply) => reply.deliver.onYielded?.(runId));
+        },
+      },
+    );
   signal.addEventListener("abort", onAbort, { once: true });
   const execute = async () => {
     await readAgentDeletionJournalStatusInWorker(agentId, { env }, signal);
@@ -797,6 +823,7 @@ export function enqueueSessionEventForHost(
         admittedSessionSettings: settings,
         senderPermissionMode: readSessionEventTargetPermissionCeiling(target),
         ...projectToolGrant(toolsAllow),
+        ...(sources().length > 0 && { disableBlockStreaming: true }),
         onDeliberateSilentTerminalReply: () => {
           deliverySuppressionReason = "silent";
         },
@@ -986,7 +1013,7 @@ export function enqueueSessionEventForHost(
             }
           },
         },
-        onQueuedFollowupReplyBatch: async (batch) => {
+        onQueuedFollowupReplyBatch: answerSourcesOr(async (batch) => {
           if (batch.completion.kind === "failed") {
             failure ??= batch.completion.error;
           } else if (batch.completion.kind === "aborted") {
@@ -1000,7 +1027,7 @@ export function enqueueSessionEventForHost(
             failure ??= error instanceof Error ? error : String(error);
             throw error;
           }
-        },
+        }),
         turnAdoptionLifecycle: {
           admission: "exclusive",
           abortSignal: signal,
