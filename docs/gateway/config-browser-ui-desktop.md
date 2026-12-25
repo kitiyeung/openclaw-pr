@@ -190,7 +190,10 @@ Agent display names, emoji, and avatars belong to each agent's `identity` block 
 The host desktop source lets the Control UI Desktop panel connect to the Gateway
 machine. It can attach to an existing loopback RFB server, or supervise a
 headless TigerVNC/XFCE desktop on Linux. It is a Labs feature and is off by
-default.
+default. In a session that also has a running
+[sandbox browser](/gateway/sandboxing/docker-backend#sandboxed-browser), Host
+Desktop opens first and a **Sandbox browser** button in the controls switches
+between the two.
 
 In **Systems**, select the **Gateway host** to check for an existing screen-sharing
 server. When one is available, **Enable desktop access in OpenClaw** turns on Host

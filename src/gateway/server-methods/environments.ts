@@ -55,7 +55,12 @@ import {
   requireActiveCloudProfile,
 } from "./environments.profiles.js";
 import { environmentsSessionExecHandlers } from "./environments.session-exec.js";
-import { environmentsSessionHandlers } from "./environments.session.js";
+import {
+  canObserveSandboxBrowser,
+  environmentsSessionHandlers,
+  resolveSessionEnvironmentCaller,
+  warnSandboxBrowserLookupFailed,
+} from "./environments.session.js";
 import { respondError, respondUnavailableOnThrow } from "./response.js";
 import { readGatewayRequestMutationAuthority } from "./session-mutation-guards.js";
 import type {
@@ -154,8 +159,14 @@ function respondDesktopObserveFailure(respond: RespondFn, error: unknown, fallba
   respondError(respond, ErrorCodes.UNAVAILABLE, error instanceof Error ? error.message : fallback);
 }
 
+function isSandboxDesktopRequest(
+  request: DesktopObserveParams,
+): request is Extract<DesktopObserveParams, { source: { kind: "sandbox" } }> {
+  return request.source.kind === "sandbox";
+}
+
 async function respondDesktopObserve(params: {
-  request: DesktopObserveParams;
+  request: Exclude<DesktopObserveParams, { source: { kind: "sandbox" } }>;
   respond: RespondFn;
   context: GatewayRequestContext;
   requester?: DesktopObserveRequester;
@@ -678,13 +689,61 @@ export const environmentsHandlers: GatewayRequestHandlers = {
   "desktop.observe": defineValidatedGatewayHandler(
     "desktop.observe",
     validateDesktopObserveParams,
-    ({ params, respond, context, client, hasCurrentClientAuthority }) =>
-      respondDesktopObserve({
-        request: params,
-        respond,
-        context,
-        requester: resolveDesktopObserveRequester({ client, hasCurrentClientAuthority }),
-      }),
+    async (options) => {
+      const { params, respond, context, client, hasCurrentClientAuthority } = options;
+      const requester = resolveDesktopObserveRequester({ client, hasCurrentClientAuthority });
+      if (!isSandboxDesktopRequest(params)) {
+        return respondDesktopObserve({ request: params, respond, context, requester });
+      }
+      const connection = resolveDesktopObserveRequester({ client });
+      if (!requester || !connection || !canObserveSandboxBrowser(client)) {
+        respondError(
+          respond,
+          ErrorCodes.INVALID_REQUEST,
+          "Sandbox browser observation requires an authenticated operator connection",
+        );
+        return;
+      }
+      await respondUnavailableOnThrow(respond, async () => {
+        const { SandboxBrowserLookupError, resolveSandboxDesktopTarget, observeSandboxDesktop } =
+          await import("../desktop/sandbox-source.js");
+        const caller = await resolveSessionEnvironmentCaller(options, params.source);
+        try {
+          const entry = await caller.loadEntry();
+          const target = await resolveSandboxDesktopTarget({
+            config: context.getRuntimeConfig(),
+            ...caller.identity,
+            entry,
+            placementService: context.workerSessionPlacementService,
+            assertCurrent: caller.assertCurrent,
+          });
+          caller.assertCurrent();
+          if (!target || !context.desktopSessionRegistry) {
+            throw new Error(
+              "No running headed sandbox browser is available for this session. It needs `headless: false` and `noVncEnabled: true`. Let the agent open a page with the browser tool, then reopen Desktop.",
+            );
+          }
+          const observed = await observeSandboxDesktop({
+            target,
+            registry: context.desktopSessionRegistry,
+            control: params.control ?? false,
+            requester: connection,
+            isAdmitted: requester.isCurrent,
+            session: caller,
+          });
+          caller.assertCurrent();
+          respond(true, observed);
+        } catch (error) {
+          if (!(error instanceof SandboxBrowserLookupError)) {
+            throw error;
+          }
+          warnSandboxBrowserLookupFailed(context, error);
+          respondError(respond, ErrorCodes.UNAVAILABLE, error.message);
+        } finally {
+          caller.release();
+        }
+      });
+    },
   ),
   "desktop.launch": defineValidatedGatewayHandler(
     "desktop.launch",

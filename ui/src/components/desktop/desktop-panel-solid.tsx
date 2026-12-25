@@ -17,6 +17,7 @@ import { createDesktopAudio } from "./desktop-audio.ts";
 import { desktopCanvas, DesktopClient } from "./desktop-client.ts";
 import { DesktopDocumentView } from "./desktop-document-view.tsx";
 import { openDesktopFocus } from "./desktop-focus-window.ts";
+import { desktopSourceForEnvironment, sandboxDesktopSource } from "./desktop-inventory.ts";
 import { createDesktopMobileKeyboard } from "./desktop-mobile-keyboard.ts";
 import type {
   DesktopPanelInputs,
@@ -35,7 +36,6 @@ import {
   createDesktopPictureInPicture,
   type DesktopPictureInPicture,
 } from "./desktop-picture-in-picture.ts";
-import { desktopSourceForEnvironment } from "./desktop-source.ts";
 import sessionPanelRailStyles from "../../styles/session-panel-rail.css?inline";
 import desktopStyles from "./desktop-panel.css?inline";
 
@@ -174,6 +174,7 @@ function PictureInPictureButton(props: {
       aria-label={label()}
       aria-pressed={props.controller.feedback().active ? "true" : "false"}
       aria-busy={props.controller.feedback().pending ? "true" : "false"}
+      data-supported={props.controller.supported() ? "true" : "false"}
       disabled={
         !props.controller.supported() || !props.connected || props.controller.feedback().pending
       }
@@ -302,6 +303,7 @@ function DesktopPresentation(props: {
           {...props.view.content.credentials}
           presentation={platform()}
           machineName={props.view.machine?.name}
+          sandboxChoice={props.view.sandboxChoice}
         />
       );
     },
@@ -356,7 +358,9 @@ function DesktopPresentation(props: {
     openDesktopFocus(
       target.basePath,
       target.source,
-      target.workspaceControls ? false : target.control,
+      target.control &&
+        !target.workspaceControls &&
+        !(target.source && sandboxDesktopSource(target.source)),
     );
   };
   const rail = {
@@ -477,6 +481,7 @@ function DesktopPresentation(props: {
           surfaceRef={props.view.surfaceRef}
           controlling={props.view.controlling}
           sizing={props.view.sizing}
+          sandboxChoice={props.view.sandboxChoice}
           keyboard={props.view.mobileKeyboard}
           clipboardControl={clipboardControl()}
           pictureInPictureControl={pictureInPictureControl()}
