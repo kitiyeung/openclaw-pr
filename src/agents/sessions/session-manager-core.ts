@@ -109,10 +109,11 @@ export const sessionManagerReleaseTranscript = Symbol.for(
   "openclaw.session-manager.release-transcript",
 );
 
-type CommittedAppendSelection = {
+export type CommittedAppendSelection = {
   expectedMutationAt: number | null;
   expectedEntryId: string;
   admittedUserId?: string;
+  excludedFromContext: boolean;
 };
 
 export class SessionManagerCore extends SessionManagerNavigation {
@@ -371,17 +372,13 @@ export class SessionManagerCore extends SessionManagerNavigation {
     }
   }
 
-  protected reloadPersistedTranscriptAfterAppend(
-    expectedMutationAt: number | null,
-    expectedEntryId: string,
-    admittedUserId?: string,
-  ): void {
+  protected reloadPersistedTranscriptAfterAppend(append: CommittedAppendSelection): void {
     if (!this.persistenceTarget) {
       return;
     }
     this.adoptPreparedTranscriptReload(
       readSessionManagerReload(this.persistenceTarget, this.boundedContextLimits, true),
-      { expectedMutationAt, expectedEntryId, admittedUserId },
+      append,
     );
   }
 
@@ -404,9 +401,12 @@ export class SessionManagerCore extends SessionManagerNavigation {
       return;
     }
     if (
-      append?.admittedUserId &&
+      append &&
       mutationAt !== append.expectedMutationAt &&
-      !events.some((entry) => isIndexedSessionEntry(entry) && entry.id === append.expectedEntryId)
+      !events.some(
+        (entry) => isIndexedSessionEntry(entry) && entry.id === append.expectedEntryId,
+      ) &&
+      !(append.excludedFromContext && bounded?.opaqueParents.has(append.expectedEntryId))
     ) {
       throw new Error("SQLite transcript changed before adopting the committed append");
     }
@@ -419,18 +419,14 @@ export class SessionManagerCore extends SessionManagerNavigation {
     candidate.setLoadedSessionTarget(target, events, bounded, version);
     if (append) {
       const activeBranch = candidate[sessionManagerReadTranscriptBranch]();
-      const anchorIndex = activeBranch.findIndex(
-        (entry) => entry.id === (append.admittedUserId ?? append.expectedEntryId),
-      );
-      const activeBranchHasNewerUser = append.admittedUserId
-        ? anchorIndex < 0 ||
-          activeBranch
-            .slice(anchorIndex + 1)
-            .some((entry) => entry.type === "message" && entry.message.role === "user")
-        : anchorIndex >= 0 &&
-          activeBranch
-            .slice(anchorIndex + 1)
-            .some((entry) => entry.type === "message" && entry.message.role === "user");
+      const anchorId =
+        append.admittedUserId ?? candidate.resolveCanonicalParentId(append.expectedEntryId);
+      const anchorIndex = activeBranch.findIndex((entry) => entry.id === anchorId);
+      const activeBranchHasNewerUser =
+        anchorIndex < 0 ||
+        activeBranch
+          .slice(anchorIndex + 1)
+          .some((entry) => entry.type === "message" && entry.message.role === "user");
       if (activeBranchHasNewerUser) {
         candidate.adoptSelectedTranscriptPath(
           append.expectedEntryId,
@@ -544,21 +540,18 @@ export class SessionManagerCore extends SessionManagerNavigation {
       }
     }
     if (append) {
-      const expectedIndex = entries.findIndex((entry) => entry.id === append.expectedEntryId);
-      const hasNewerUserAfterExpected =
-        expectedIndex >= 0 &&
-        entries
-          .slice(expectedIndex + 1)
-          .some((entry) => entry.type === "message" && entry.message.role === "user");
-      if (
-        hasNewerUserAfterExpected ||
-        (append.admittedUserId &&
-          (latestUserId !== append.admittedUserId ||
-            ((bounded ? bounded.transcriptMutationAt : version.updatedAt) !==
-              append.expectedMutationAt &&
-              !ids.has(append.expectedEntryId) &&
-              !this.byId.has(append.expectedEntryId))))
-      ) {
+      const savedIndex = entries.findIndex((entry) => entry.id === append.expectedEntryId);
+      const selectionMoved = append.admittedUserId
+        ? latestUserId !== append.admittedUserId ||
+          ((bounded ? bounded.transcriptMutationAt : version.updatedAt) !==
+            append.expectedMutationAt &&
+            savedIndex < 0 &&
+            !this.byId.has(append.expectedEntryId))
+        : savedIndex < 0 ||
+          entries
+            .slice(savedIndex + 1)
+            .some((entry) => entry.type === "message" && entry.message.role === "user");
+      if (selectionMoved) {
         return false;
       }
     }
