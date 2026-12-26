@@ -200,6 +200,15 @@ function track(key: string, held: HeldOccurrence[], receipt: SessionEventReceipt
   void receipt.settled.then(next, next);
 }
 
+/** Results that the same waiting requests await can be answered in one turn. */
+function awaitSameRequests(first: HeldOccurrence, member: HeldOccurrence): boolean {
+  const sources = new Set(first.options.readYieldedSourceReplies?.());
+  const memberSources = [...(member.options.readYieldedSourceReplies?.() ?? [])];
+  return (
+    sources.size === memberSources.length && memberSources.every((source) => sources.has(source))
+  );
+}
+
 function sameBatch(first: HeldOccurrence, member: HeldOccurrence): boolean {
   // Only the first stored row can retry after a fold.
   if (first.mode === "individual" || first.mode !== member.mode) {
@@ -210,8 +219,7 @@ function sameBatch(first: HeldOccurrence, member: HeldOccurrence): boolean {
   return (
     first.options.sourceRunId === member.options.sourceRunId &&
     first.options.execResultStored === member.options.execResultStored &&
-    !first.options.readYieldedSourceReplies?.().size &&
-    !member.options.readYieldedSourceReplies?.().size &&
+    awaitSameRequests(first, member) &&
     owners.size === new Set(memberOwners).size &&
     memberOwners.every((owner) => owners.has(owner)) &&
     channelRouteDedupeKey(first.options.deliveryContext) ===
