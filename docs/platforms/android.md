@@ -299,7 +299,7 @@ Forwarded notifications require a [harness](/concepts/agent-runtimes) that can e
 
 The Gateway marks the key, package, title, and text in each `Notification posted` line as external data (`Source: Device notification`).
 
-An ongoing notification, such as navigation or a download, starts a turn on its first post only. Its later updates and its removal wait for the next turn, until ten minutes pass without one.
+An ongoing notification, such as navigation or a download, starts a turn on its first post only. Its later updates and its removal wait for the next turn, until ten minutes pass without one. A later post under the same key that is no longer ongoing, such as a finished download, starts a turn.
 
 WhatsApp, WhatsApp Business, Telegram, Telegram X, Discord, and Signal notifications are always excluded, because native OpenClaw channels already handle them.
 
