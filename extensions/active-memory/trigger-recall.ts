@@ -280,6 +280,14 @@ function toLegacyTriggerRecallHit(entry: MemorySearchResult, providerId: string)
   };
 }
 
+export async function prepareTriggerRecall(params: {
+  cfg: OpenClawConfig;
+  agentId: string;
+}): Promise<void> {
+  const { manager } = await getActiveMemorySearchManager(params);
+  await manager?.listTriggerCandidates?.({ limit: 1 });
+}
+
 async function loadLegacyTriggerRecallCandidates(params: TriggerLookupParams) {
   const activeProjectKeys = params.activeProjectKeys ?? [];
   const lookup = await racePromiseWithAbortSignal(

@@ -741,6 +741,32 @@ describe("active-memory plugin", () => {
     expect(hasInfoLine("active-memory: recall skipped reason=policy-disabled")).toBe(true);
   });
 
+  it.each([
+    ["a direct chat", "agent:main:telegram:direct:owner", "memory-core", 1],
+    ["a main session", "agent:main:main", "memory-core", 1],
+    ["a group chat", "agent:main:telegram:group:team", "memory-core", 0],
+    ["another agent", "agent:other:main", "memory-core", 0],
+    ["another memory plugin", "agent:main:main", "memory-lancedb", 0],
+  ])(
+    "reads trigger candidates before the run is prepared for %s",
+    async (_name, sessionKey, slot, reads) => {
+      setMemorySlot(slot);
+      registerPluginConfig({ mode: "off" });
+      const listTriggerCandidates = vi.fn(async () => []);
+      hoisted.getActiveMemorySearchManager.mockResolvedValue({
+        manager: { listTriggerCandidates },
+      } as never);
+      await requireHook("before_dispatch")(
+        { content: "Help when booking a flight" },
+        { channelId: "telegram", conversationId: "owner", sessionKey },
+      );
+      await new Promise<void>((resolve) => {
+        setImmediate(resolve);
+      });
+      expect(listTriggerCandidates).toHaveBeenCalledTimes(reads);
+    },
+  );
+
   it("skips recall for subagent_settle deliveries that reuse the user trigger", async () => {
     const result = await runPromptBuild("[Subagent Context] subagent_settle\nTask finished", {
       inputProvenance: {
