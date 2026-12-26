@@ -10,6 +10,10 @@ import { createProcessSessionFixture } from "../../agents/bash-process-registry.
 import type { QueuedFollowupReplyDelivery } from "../get-reply-options.types.js";
 import type { AgentTurnExecutionResult } from "./agent-runner-execution.types.js";
 import { settleReplyPendingFinalDelivery } from "./dispatch-from-config.pending-final.js";
+import {
+  resolveReplyDispatchDeliveryOutcome,
+  shouldRetryReplyDispatch,
+} from "./reply-dispatch-outcome.js";
 import { createSessionEventReplyDelivery } from "./session-event-delivery.js";
 import { prepareSourceReplyContinuation } from "./source-reply-continuation.js";
 import { createMockFollowupRun } from "./test-helpers.js";
@@ -113,6 +117,33 @@ it("keeps the request open when the first wake answers nothing", async () => {
   expect(source.mock.calls[0]![0]).toMatchObject({ payloads: [{ text: "both results" }] });
   // A later wake that still holds the request has nothing left to hand it.
   await expect(waiting!.send()).resolves.toBe(false);
+});
+
+it.each([
+  ["took the answer", { visibleReplySent: true }, true],
+  ["took nothing", { visibleReplySent: false }, false],
+  ["reports nothing, as plugins do today,", undefined, true],
+] as const)("tells the wake when the source %s", async (_label, receipt, sent) => {
+  const source = Object.assign(
+    vi.fn(async () => receipt),
+    { ownsCompletion: () => true, onYielded: vi.fn() },
+  );
+  const command = createProcessSessionFixture({ id: "receipt", backgrounded: true });
+  command.notifySessionTarget = { sessionId: "origin", generation: "origin", sessionKey };
+  addSession(command);
+  await markProcessAwaitedByYield(command, "receipt-run");
+  const followupRun = createMockFollowupRun({
+    originatingChannel: "a2a",
+    queuedFollowupReplyDisposition: { kind: "deliver", sendPolicy: "allow", deliver: source },
+  });
+  await prepareSourceReplyContinuation({ followupRun, sessionKey }, "receipt-run")?.settle(yielded);
+  const [waiting] = command.yieldedSourceReplies!;
+  waiting!.finals.push({ text: "answer" });
+  await expect(waiting!.send()).resolves.toBe(sent);
+  await expect(waiting!.send()).resolves.toBe(false);
+  markExitNoticeAdopted(command);
+  settleNotifyOnExit(command);
+  deleteSession(command.id);
 });
 
 it("gives a later request only the answer of its own command", async () => {
@@ -266,5 +297,37 @@ it("settles the wake when the delivery record cannot be written", async () => {
   vi.mocked(settleReplyPendingFinalDelivery).mockRejectedValueOnce(new Error("database is gone"));
   await expect(delivery.confirmSources()).resolves.toBeUndefined();
   expect(delivery.deliveryError).toBe("database is gone");
+  expect(onDelivered).toHaveBeenCalledOnce();
+});
+
+it("leaves a reply sent before the final to be carried by the final", async () => {
+  const onDelivered = vi.fn();
+  const source = { finals: [] as { text: string }[], deliver: vi.fn(), send: async () => true };
+  const delivery = createSessionEventReplyDelivery({
+    options: {
+      agentId: "main",
+      sessionKey,
+      source: "exec",
+      readYieldedSourceReplies: () => new Set([source]),
+    },
+    agentId: "main",
+    sessionKey,
+    signal: new AbortController().signal,
+    target: () => undefined,
+    route: () => undefined,
+    prepareCurrent: async () => {},
+    assertCurrent: () => {},
+    assertEffectCurrent: () => {},
+    sourceReplyDelivered: () => false,
+    onDelivered,
+  });
+  const answer = { text: "answer", mediaUrl: "chart.png" };
+  const early = await delivery.deliver(answer, "block");
+  // Any "delivered" outcome here makes the runner drop the final, and the text with it.
+  expect(shouldRetryReplyDispatch(resolveReplyDispatchDeliveryOutcome(early))).toBe(true);
+  expect(source.finals).toEqual([]);
+  await delivery.deliver(answer, "final");
+  await delivery.confirmSources();
+  expect(source.finals).toEqual([answer]);
   expect(onDelivered).toHaveBeenCalledOnce();
 });
