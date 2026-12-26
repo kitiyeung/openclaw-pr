@@ -1,0 +1,27 @@
+== head-599d4bd8454 / slot-only: agents told to set up memory: none
+== head-599d4bd8454 / entry-enabled: agents told to set up memory: none
+== head-599d4bd8454 / entry-disabled: agents told to set up memory: main, reader
+== head-599d4bd8454 / denied: agents told to set up memory: main, reader
+== head-599d4bd8454 / no-kind: agents told to set up memory: main, reader
+== head-599d4bd8454 / slot-none: agents told to set up memory: none
+== head-599d4bd8454 / workspace-slot-only: agents told to set up memory: main, reader
+== head-599d4bd8454 / workspace-enabled: agents told to set up memory: reader
+== head-599d4bd8454 / slot-only, plain doctor: 'Memory system not found' lines: 0; 'Workspace' box: 5
+== head-599d4bd8454 / memory search all-off: agents told to set up memory: none
+== head-599d4bd8454 / memory search reader-off: agents told to set up memory: main
+== head-599d4bd8454 / plain doctor, default config, empty workspace, the note:
+|
+o  Workspace -----------------------------------------+
+|                                                     |
+|  Optional workspace MEMORY.md not found.            |
+|  Details: https://docs.openclaw.ai/concepts/memory  |
+|                                                     |
++-----------------------------------------------------+
+Doctor: Final config validation
+Fix now:
+- gateway.mode is unset; gateway start will be blocked.
+  Location: gateway.mode
+  Next step: Run `openclaw configure` and set Gateway mode (local/remote), or `openclaw config set gateway.mode local`.
+== head-599d4bd8454 / doctor --lint, the same state:
+{"message":"Tip: back up the agent workspace in a private git repo; keep ~/.openclaw out of git (credentials, sessions). Details: /concepts/agent-workspace#git-backup-recommended-private","fixHint":null}
+{"message":"Optional workspace MEMORY.md not found.","fixHint":"Details: https://docs.openclaw.ai/concepts/memory"}

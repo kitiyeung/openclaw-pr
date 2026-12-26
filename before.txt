@@ -1,0 +1,27 @@
+== stable-2026.12.21 / slot-only: agents told to set up memory: main, reader
+== stable-2026.12.21 / entry-enabled: agents told to set up memory: main, reader
+== stable-2026.12.21 / entry-disabled: agents told to set up memory: main, reader
+== stable-2026.12.21 / denied: agents told to set up memory: main, reader
+== stable-2026.12.21 / no-kind: agents told to set up memory: main, reader
+== stable-2026.12.21 / slot-none: agents told to set up memory: main, reader
+== stable-2026.12.21 / workspace-slot-only: agents told to set up memory: main, reader
+== stable-2026.12.21 / workspace-enabled: agents told to set up memory: main, reader
+== stable-2026.12.21 / slot-only, plain doctor: 'Memory system not found' lines: 2; 'Workspace' box: 7
+== stable-2026.12.21 / memory search all-off: agents told to set up memory: main, reader
+== stable-2026.12.21 / memory search reader-off: agents told to set up memory: main, reader
+== stable-2026.12.21 / plain doctor, default config, empty workspace, the note:
+|
+o  Workspace ----------------------------------------------------------------------------+
+|                                                                                        |
+|  Memory system not found in workspace.                                                 |
+|  Paste this into your agent:                                                           |
+|                                                                                        |
+|  Install the memory system by applying:                                                |
+|  https://github.com/openclaw/openclaw/commit/9ffea23f31ca1df5183b25668f8f814bee0fb34e  |
+|  https://github.com/openclaw/openclaw/commit/7d1fee70e76f2f634f1b41fca927ee663914183a  |
+|                                                                                        |
++----------------------------------------------------------------------------------------+
+Doctor: Final config validation
+== stable-2026.12.21 / doctor --lint, the same state:
+{"message":"Tip: back up the agent workspace in a private git repo; keep ~/.openclaw out of git (credentials, sessions). Details: /concepts/agent-workspace#git-backup-recommended-private","fixHint":null}
+{"message":"Memory system not found in workspace.","fixHint":"Paste this into your agent:\n\nInstall the memory system by applying:\nhttps://github.com/openclaw/openclaw/commit/9ffea23f31ca1df5183b25668f8f814bee0fb34e\nhttps://github.com/openclaw/openclaw/commit/7d1fee70e76f2f634f1b41fca927ee663914183a"}
