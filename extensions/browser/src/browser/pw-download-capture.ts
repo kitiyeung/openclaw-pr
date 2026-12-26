@@ -1,11 +1,17 @@
 import crypto from "node:crypto";
+import fs from "node:fs/promises";
 import path from "node:path";
-import { sanitizeUntrustedFileName } from "openclaw/plugin-sdk/security-runtime";
+import { extractErrorCode } from "openclaw/plugin-sdk/error-runtime";
+import { fileExists, sanitizeUntrustedFileName } from "openclaw/plugin-sdk/security-runtime";
 import { readNonBlankString } from "openclaw/plugin-sdk/string-coerce-runtime";
-import type { Download } from "playwright-core";
+import { racePromiseWithAbortSignal, withTimeout } from "openclaw/plugin-sdk/time-runtime";
+import type { CDPSession, Download } from "playwright-core";
 import type { BrowserDownloadCandidate, BrowserDownloadResult } from "./download-types.js";
 import { writeExternalFileWithinOutputRoot } from "./output-files.js";
 import { DEFAULT_DOWNLOAD_DIR } from "./paths.js";
+import { withPageScopedCdpClient } from "./pw-session.page-cdp.js";
+
+export class DownloadGoneError extends Error {}
 
 type BrowserDownloadCaptureState = {
   downloadWaiterDepth: number;
@@ -13,6 +19,7 @@ type BrowserDownloadCaptureState = {
 
 export type PendingBrowserDownload = {
   download: Download;
+  browserPath: () => Promise<string>;
   saved: Promise<BrowserDownloadResult>;
   claimed?: boolean;
 };
@@ -32,6 +39,7 @@ export type BrowserDownloadCaptureOptions = {
   outputPath?: string;
   outputRoot?: string;
   signal?: AbortSignal;
+  readSignal?: AbortSignal;
   timeoutMessage?: string;
 };
 
@@ -41,11 +49,47 @@ function buildManagedDownloadPath(rootDir: string, fileName: string): string {
   return path.join(rootDir, `${id}-${safeName}`);
 }
 
+async function openBrowserFile(send: CDPSession["send"], browserPath: string): Promise<string> {
+  const { frameTree } = await send("Page.getFrameTree");
+  const frameId = frameTree.frame.id;
+  const { executionContextId } = await send("Page.createIsolatedWorld", { frameId });
+  const { result: input } = await send("Runtime.evaluate", {
+    contextId: executionContextId,
+    expression:
+      'Object.assign(document.createElementNS("http://www.w3.org/1999/xhtml", "input"), { type: "file" })',
+  });
+  const { objectId } = input;
+  await send("DOM.setFileInputFiles", { objectId, files: [browserPath] });
+  const functionDeclaration = "function() { return this.files[0]; }";
+  const { result } = await send("Runtime.callFunctionOn", { objectId, functionDeclaration });
+  const { uuid } = await send("IO.resolveBlob", { objectId: result.objectId ?? "" });
+  return `blob:${uuid}`;
+}
+
+async function* readBrowserFile(send: CDPSession["send"], browserPath: string) {
+  const open = () => openBrowserFile(send, browserPath);
+  const handle = await withTimeout(open().catch(open), 5_000).catch((cause: unknown) => {
+    throw new Error("Could not open the download. Close any dialog, then try again.", { cause });
+  });
+  try {
+    for (let eof = false; !eof;) {
+      const chunk = await send("IO.read", { handle, size: 1024 * 1024 }).catch((cause: unknown) => {
+        throw new DownloadGoneError("The browser lost the file. Download it again.", { cause });
+      });
+      yield Buffer.from(chunk.data, chunk.base64Encoded ? "base64" : "utf8");
+      eof = chunk.eof;
+    }
+  } finally {
+    await send("IO.close", { handle }).catch(() => {});
+  }
+}
+
 export async function saveBrowserDownload(
   download: Download,
   opts: BrowserDownloadCaptureOptions = {},
   onReadyToPublish?: () => void,
 ): Promise<BrowserDownloadResult> {
+  const readBrowserPath = opts.pendingDownload?.browserPath ?? download.path?.bind(download);
   const suggestedFilename = download.suggestedFilename() || "download.bin";
   const candidate: BrowserDownloadCandidate = {
     url: download.url() || "",
@@ -81,7 +125,21 @@ export async function saveBrowserDownload(
     rootDir: requestedPath ? opts.outputRoot : implicitRoot,
     path: managedPath,
     write: async (tempPath) => {
-      await download.saveAs(tempPath);
+      await download.saveAs(tempPath).catch(async (error: unknown) => {
+        const signal = opts.readSignal ?? opts.signal;
+        signal?.throwIfAborted();
+        const browserPath =
+          extractErrorCode(error) === "ENOENT" ? await readBrowserPath() : undefined;
+        if (!browserPath || fileExists(browserPath)) {
+          throw error;
+        }
+        const reading = withPageScopedCdpClient({
+          page: download.page(),
+          fn: async (send) =>
+            await fs.writeFile(tempPath, readBrowserFile(send, browserPath), { signal }),
+        });
+        await racePromiseWithAbortSignal(reading, signal, (aborted) => aborted.reason);
+      });
       opts.signal?.throwIfAborted();
       onReadyToPublish?.();
     },
