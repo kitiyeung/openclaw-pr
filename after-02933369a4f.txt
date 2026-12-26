@@ -1,0 +1,22 @@
+state /tmp/tmp.V4nrnDiW4Y
+OpenClaw 2026.12.19 (0293336)
+gateway pid: 29044
+before the binding:        answered by agent main
+agent card skills:         ["main","helper"]
+Applied 1 config update(s). No gateway restart needed.
+    - a2a peer=direct:peer-a:ctx-1
+after adding the binding:  answered by agent helper
+Applied 1 config update(s). No gateway restart needed.
+after removing it:         answered by agent main
+Applied 1 config update(s). Change will apply without restarting the gateway.
+agent card after adding agent scout: ["main","helper","scout"]
+gateway pid 29044 still running
+--- gateway log ---
+[a2a] [default] starting account (reason: startup)
+[reload] config change detected; evaluating reload (bindings, meta)
+[reload] config source revision 1 accepted (write)
+[reload] config change detected; evaluating reload (bindings)
+[reload] config source revision 3 accepted (write)
+[reload] config change detected; evaluating reload (agents.entries.scout)
+[reload] config hot reload applied (agents.entries.scout)
+[reload] config source revision 5 accepted (write)
