@@ -139,6 +139,10 @@ export async function handleNodeNotificationEvent(
   );
   const ongoingKey = [sessionKey, nodeId, key].join("\u0000");
   const now = Date.now();
+  // A later post that is no longer ongoing ("Download complete") is news of its own: it wakes.
+  if (posted && obj.isOngoing !== true) {
+    wokenOngoingNotifications.delete(ongoingKey);
+  }
   const woken = wokenOngoingNotifications.get(ongoingKey);
   // A wake that is still pending is replaced by a new wake: a passive replacement would cancel it.
   const holdBack =

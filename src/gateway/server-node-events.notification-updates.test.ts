@@ -150,6 +150,18 @@ describe("posted notification updates", () => {
     expect(handoff).toHaveBeenCalledTimes(2);
   });
 
+  it("wake when an ongoing notification ends as a normal one under the same key", async () => {
+    const { notify } = phone("phone-done");
+    await notify({ isOngoing: true, text: "10%" });
+    resetSystemEventsForTest();
+    await notify({ isOngoing: false, text: "Download complete" });
+    expect(handoff).toHaveBeenCalledTimes(2);
+    resetSystemEventsForTest();
+
+    await notify({ isOngoing: true, text: "next file" });
+    expect(handoff).toHaveBeenCalledTimes(3);
+  });
+
   it("keep a pending ongoing wake alive and wake again after ten quiet minutes", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
