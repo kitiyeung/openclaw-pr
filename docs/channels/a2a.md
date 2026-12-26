@@ -159,7 +159,7 @@ Host status notices, including metadata-only diagnostics, and run-failure messag
 forwarded as new peer messages or task artifacts. A failed agent run instead marks its
 originating task `TASK_STATE_FAILED` with the reason `Agent run failed`, including when the
 run was queued. If collect mode combines requests, a failed run marks every originating
-task failed. This does not change error reporting on human-facing channels.
+task failed. This does not change error reporting on human-facing channels. When a background command that the task waits for ends without an answer, the reason says so.
 
 ## Configuration reference
 
