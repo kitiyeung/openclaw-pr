@@ -9,9 +9,23 @@ import {
 import { createProcessSessionFixture } from "../../agents/bash-process-registry.test-helpers.js";
 import type { QueuedFollowupReplyDelivery } from "../get-reply-options.types.js";
 import type { AgentTurnExecutionResult } from "./agent-runner-execution.types.js";
+import { settleReplyPendingFinalDelivery } from "./dispatch-from-config.pending-final.js";
+import {
+  resolveReplyDispatchDeliveryOutcome,
+  shouldRetryReplyDispatch,
+} from "./reply-dispatch-outcome.js";
 import { createSessionEventReplyDelivery } from "./session-event-delivery.js";
 import { prepareSourceReplyContinuation } from "./source-reply-continuation.js";
 import { createMockFollowupRun } from "./test-helpers.js";
+
+// The record write is the one part that a test cannot fail from outside.
+vi.mock("./dispatch-from-config.pending-final.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./dispatch-from-config.pending-final.js")>();
+  return {
+    ...actual,
+    settleReplyPendingFinalDelivery: vi.fn(actual.settleReplyPendingFinalDelivery),
+  };
+});
 
 const sessionKey = "agent:main:a2a:default:direct:peer:ctx";
 const yielded = {
@@ -68,6 +82,69 @@ it.each(["answers", "yields again", "is lost", "is shared"] as const)(
     expect(second).toHaveBeenCalledTimes(wake === "is shared" ? 1 : 0);
   },
 );
+
+it("keeps the request open when the first wake answers nothing", async () => {
+  const source = Object.assign(vi.fn(), { ownsCompletion: () => true, onYielded: vi.fn() });
+  const start = (id: string) => {
+    const command = createProcessSessionFixture({ id, backgrounded: true });
+    command.notifySessionTarget = { sessionId: "origin", generation: "origin", sessionKey };
+    command.startedByRunId = "quiet-run";
+    addSession(command);
+    return command;
+  };
+  const commands = [start("quiet-first"), start("quiet-second")];
+  for (const command of commands) {
+    await markProcessAwaitedByYield(command, "quiet-run");
+  }
+  const followupRun = createMockFollowupRun({
+    originatingChannel: "a2a",
+    queuedFollowupReplyDisposition: { kind: "deliver", sendPolicy: "allow", deliver: source },
+  });
+  await prepareSourceReplyContinuation({ followupRun, sessionKey }, "quiet-run")?.settle(yielded);
+  const finish = (command: (typeof commands)[number], text?: string) => {
+    command.yieldedSourceReplies?.forEach(({ finals }) => finals.push(...(text ? [{ text }] : [])));
+    markExitNoticeAdopted(command);
+    settleNotifyOnExit(command);
+    deleteSession(command.id);
+  };
+
+  finish(commands[0]!);
+  await new Promise(setImmediate);
+  expect(source).not.toHaveBeenCalled();
+  const [waiting] = commands[1]!.yieldedSourceReplies!;
+  finish(commands[1]!, "both results");
+  await vi.waitFor(() => expect(source).toHaveBeenCalledOnce());
+  expect(source.mock.calls[0]![0]).toMatchObject({ payloads: [{ text: "both results" }] });
+  // A later wake that still holds the request has nothing left to hand it.
+  await expect(waiting!.send()).resolves.toBe(false);
+});
+
+it.each([
+  ["took the answer", { visibleReplySent: true }, true],
+  ["took nothing", { visibleReplySent: false }, false],
+  ["reports nothing, as plugins do today,", undefined, true],
+] as const)("tells the wake when the source %s", async (_label, receipt, sent) => {
+  const source = Object.assign(
+    vi.fn(async () => receipt),
+    { ownsCompletion: () => true, onYielded: vi.fn() },
+  );
+  const command = createProcessSessionFixture({ id: "receipt", backgrounded: true });
+  command.notifySessionTarget = { sessionId: "origin", generation: "origin", sessionKey };
+  addSession(command);
+  await markProcessAwaitedByYield(command, "receipt-run");
+  const followupRun = createMockFollowupRun({
+    originatingChannel: "a2a",
+    queuedFollowupReplyDisposition: { kind: "deliver", sendPolicy: "allow", deliver: source },
+  });
+  await prepareSourceReplyContinuation({ followupRun, sessionKey }, "receipt-run")?.settle(yielded);
+  const [waiting] = command.yieldedSourceReplies!;
+  waiting!.finals.push({ text: "answer" });
+  await expect(waiting!.send()).resolves.toBe(sent);
+  await expect(waiting!.send()).resolves.toBe(false);
+  markExitNoticeAdopted(command);
+  settleNotifyOnExit(command);
+  deleteSession(command.id);
+});
 
 it("gives a later request only the answer of its own command", async () => {
   const reply = () => Object.assign(vi.fn(), { ownsCompletion: () => true, onYielded: vi.fn() });
@@ -152,3 +229,105 @@ it.each(["stores", "rejects"] as const)(
     expect(onDelivered).toHaveBeenCalledTimes(store === "stores" ? 1 : 0);
   },
 );
+
+it("records the delivery of one task when another task's write is refused", async () => {
+  const onDelivered = vi.fn();
+  const source = (send: () => Promise<boolean>) => ({
+    finals: [] as { text: string }[],
+    deliver: vi.fn(),
+    send,
+  });
+  const sources = new Set([
+    source(async () => true),
+    source(async () => {
+      throw new Error("store is full");
+    }),
+  ]);
+  const delivery = createSessionEventReplyDelivery({
+    options: {
+      agentId: "main",
+      sessionKey,
+      source: "exec",
+      readYieldedSourceReplies: () => sources,
+    },
+    agentId: "main",
+    sessionKey,
+    signal: new AbortController().signal,
+    target: () => undefined,
+    route: () => undefined,
+    prepareCurrent: async () => {},
+    assertCurrent: () => {},
+    assertEffectCurrent: () => {},
+    sourceReplyDelivered: () => false,
+    onDelivered,
+  });
+  await delivery.deliver({ text: "answer" }, "final");
+  vi.mocked(settleReplyPendingFinalDelivery).mockClear();
+  await delivery.confirmSources();
+  expect(delivery.deliveryError).toBe("store is full");
+  expect(delivery.delivered).toBe(true);
+  expect(settleReplyPendingFinalDelivery).toHaveBeenCalledOnce();
+  expect(onDelivered).toHaveBeenCalledOnce();
+});
+
+it("settles the wake when the delivery record cannot be written", async () => {
+  const onDelivered = vi.fn();
+  const sources = new Set([
+    { finals: [] as { text: string }[], deliver: vi.fn(), send: async () => true },
+  ]);
+  const delivery = createSessionEventReplyDelivery({
+    options: {
+      agentId: "main",
+      sessionKey,
+      source: "exec",
+      readYieldedSourceReplies: () => sources,
+    },
+    agentId: "main",
+    sessionKey,
+    signal: new AbortController().signal,
+    target: () => undefined,
+    route: () => undefined,
+    prepareCurrent: async () => {},
+    assertCurrent: () => {},
+    assertEffectCurrent: () => {},
+    sourceReplyDelivered: () => false,
+    onDelivered,
+  });
+  await delivery.deliver({ text: "answer" }, "final");
+  vi.mocked(settleReplyPendingFinalDelivery).mockRejectedValueOnce(new Error("database is gone"));
+  await expect(delivery.confirmSources()).resolves.toBeUndefined();
+  expect(delivery.deliveryError).toBe("database is gone");
+  expect(onDelivered).toHaveBeenCalledOnce();
+});
+
+it("leaves a reply sent before the final to be carried by the final", async () => {
+  const onDelivered = vi.fn();
+  const source = { finals: [] as { text: string }[], deliver: vi.fn(), send: async () => true };
+  const delivery = createSessionEventReplyDelivery({
+    options: {
+      agentId: "main",
+      sessionKey,
+      source: "exec",
+      readYieldedSourceReplies: () => new Set([source]),
+    },
+    agentId: "main",
+    sessionKey,
+    signal: new AbortController().signal,
+    target: () => undefined,
+    route: () => undefined,
+    prepareCurrent: async () => {},
+    assertCurrent: () => {},
+    assertEffectCurrent: () => {},
+    sourceReplyDelivered: () => false,
+    onDelivered,
+  });
+  const answer = { text: "answer", mediaUrl: "chart.png" };
+  const early = await delivery.deliver(answer, "block");
+  // Any "delivered" outcome here makes the runner drop the final, and the text with it.
+  expect(shouldRetryReplyDispatch(resolveReplyDispatchDeliveryOutcome(early))).toBe(true);
+  expect(source.finals).toEqual([]);
+  await delivery.deliver(answer, "final");
+  await delivery.confirmSources();
+  expect(source.finals).toEqual([answer]);
+  expect(onDelivered).toHaveBeenCalledOnce();
+});

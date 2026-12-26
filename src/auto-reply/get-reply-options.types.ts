@@ -109,15 +109,19 @@ export type QueuedFollowupReplyBatch = {
         kind: "failed";
         error: string;
         notice?: string;
+        /** The notice is fixed text that holds no host detail, so an outside peer may read it. */
+        noticeIsPeerSafe?: true;
         stopReason?: string;
         errorKind?: "timeout";
       }
     | { kind: "aborted"; stopReason?: string };
 };
 
+export type QueuedFollowupReplyReceipt = { visibleReplySent: boolean };
+
 export type QueuedFollowupReplyDelivery = ((
   batch: QueuedFollowupReplyBatch,
-) => Promise<void> | void) & {
+) => Promise<QueuedFollowupReplyReceipt | void> | QueuedFollowupReplyReceipt | void) & {
   ownsCompletion?: (originatingChannel: string | undefined) => boolean;
   onYielded?: (runId: string) => void;
   createSourceRetry?: () => QueuedFollowupReplyDelivery;

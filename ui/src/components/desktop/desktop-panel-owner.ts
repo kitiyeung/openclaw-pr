@@ -156,6 +156,7 @@ export function createDesktopPanel(
       next.embedded !== previous?.embedded ||
       next.documentMode !== previous?.documentMode ||
       next.sessionKey !== previous?.sessionKey ||
+      next.sessionAgentId !== previous?.sessionAgentId ||
       next.documentControl !== previous?.documentControl ||
       (!sameDesktopTarget(next.requestedSource, previous?.requestedSource ?? null) &&
         (!host.embedded || host.suppliedEnvironments !== null || usesAutomaticSource()));
@@ -211,7 +212,7 @@ export function createDesktopPanel(
         ? {}
         : sandbox || selection === "explicit" || host.sessionKey === null
           ? { source: currentId }
-          : { session: host.sessionKey }),
+          : { session: host.sessionKey, agentId: host.sessionAgentId }),
     });
   }
 
@@ -410,7 +411,6 @@ export function createDesktopPanel(
   }
 
   function reconnect(): void {
-    // The sandbox viewer can belong to a new browser, so control is asked for again.
     void connectEnvironment(currentId, controlling && currentSource?.kind !== "sandbox");
   }
 
@@ -701,7 +701,6 @@ export function createDesktopPanel(
             void connectEnvironment(environmentId, false);
           },
           onSandboxToggle: (environmentId) => {
-            // The other source is the chat's own default, so the view follows the chat again.
             selection = sandboxDesktopSource(environmentId) ? "explicit" : "resolved";
             notify();
             void connectEnvironment(environmentId, false);

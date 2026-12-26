@@ -17,6 +17,12 @@ attached to that input when it queues behind an active turn. Batches mark
 progress or completed, failed, and aborted execution; settle the source task only
 on a terminal batch, including a successful one with no payloads.
 
+After a turn yields for a background command, the callback can return
+`{ visibleReplySent: false }` when no source task took the answer, for example
+because it holds only media that the channel cannot carry. OpenClaw then does
+not record the answer as delivered. A callback that resolves without a return
+value has delivered it.
+
 Set the callback's `ownsCompletion(channel)` predicate for the channel whose
 completion it handles, so matching replies go to this callback instead of a new
 outbound message. Leave it unset for ordinary channel replies. Make settlement
