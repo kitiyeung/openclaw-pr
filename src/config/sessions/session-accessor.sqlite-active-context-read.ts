@@ -40,6 +40,8 @@ import {
 import { readCacheTtlProjectionPrefix } from "./session-cache-ttl-prefix.js";
 import { isIndexedSessionEntry } from "./session-entry-codec.js";
 import type { SessionTranscriptContextSelection } from "./session-history-read.types.js";
+import { sameSessionTranscriptContextVersion } from "./session-transcript-context-version.js";
+import type { HeldTranscriptEntries } from "./session-transcript-hydration.types.js";
 import { transcriptEventHeaderReadBytesSql } from "./session-transcript-read-bytes.js";
 import { resolveSqliteSessionTranscriptReadFence } from "./session-transcript-read-fence.js";
 import {
@@ -99,9 +101,30 @@ function readUnindexedLogicalParents(
   return parents;
 }
 
+function createHeldSequenceLookup(
+  held: HeldTranscriptEntries | undefined,
+  projection: CurrentTranscriptProjection,
+): ((seq: number) => boolean) | undefined {
+  if (
+    !held?.ranges.length ||
+    projection.hasUnindexedPrefix ||
+    !sameSessionTranscriptContextVersion(held.version, projection.version)
+  ) {
+    return undefined;
+  }
+  const sequences = new Set<number>();
+  for (const [first, last] of held.ranges) {
+    for (let seq = first; seq <= last; seq++) {
+      sequences.add(seq);
+    }
+  }
+  return (seq) => sequences.has(seq);
+}
+
 function readIndexedLogicalParents(
   projection: CurrentTranscriptProjection,
   contextSequences: number[],
+  onEntry?: (seq: number, entry: { id: string; parentId: string | null; type?: string }) => unknown,
 ): Map<string, string | null> {
   const actor = readSessionActorTransactionState(projection.database, projection.resolved);
   if (actor?.transcript.complete) {
@@ -150,16 +173,33 @@ function readIndexedLogicalParents(
                 .onRef("parent.seq", "=", "previous.event_seq"),
             )
             .select(["entry.event_id", "parent.event_id as parent_id"])
+            .$if(onEntry !== undefined, (query) =>
+              query.select([
+                "entry.seq",
+                "entry.event_type",
+                "entry.parent_id as stored_parent_id",
+              ]),
+            )
             .where("active.session_id", "=", projection.resolved.sessionId)
             .where("active.event_seq", "in", transcriptPositionSet(projection, contextSequences)),
         ).rows
-    ).map((row) => [row.event_id, row.parent_id]),
+    ).map((row) => {
+      if (onEntry && row.seq !== undefined) {
+        onEntry(row.seq, {
+          id: row.event_id,
+          parentId: row.stored_parent_id ?? null,
+          type: row.event_type ?? undefined,
+        });
+      }
+      return [row.event_id, row.parent_id];
+    }),
   );
 }
 
 export type SessionTranscriptActiveContextReadOptions = SessionTranscriptContextSelection & {
   maxMaterializedBytes?: number;
   ignoreReadFence?: boolean;
+  held?: HeldTranscriptEntries;
   onEntry?: (event: TranscriptEvent, row: { rawSeq: number; serializedBytes: number }) => void;
   onRead?: (
     projection: CurrentTranscriptProjection,
@@ -445,7 +485,7 @@ export function createSessionTranscriptActiveContextReader(
                 ),
           )
           .selectFrom("dependency")
-          .select(["event_seq", "navigation_json", "serialized_bytes"])
+          .select(["event_seq", "active_position", "navigation_json", "serialized_bytes"])
           .where((eb) =>
             eb.or([
               ...(postgres ? [eb.not(dependencyNative)] : []),
@@ -477,6 +517,7 @@ export function createSessionTranscriptActiveContextReader(
       ),
       (row) => ({
         seq: row.event_seq,
+        activePosition: row.active_position,
         serialized_bytes: row.serialized_bytes,
         event: JSON.parse(row.navigation_json) as unknown,
       }),
@@ -485,7 +526,7 @@ export function createSessionTranscriptActiveContextReader(
     if (timing) {
       timing.hydrationDependencyRows = dependencyCandidates.length;
     }
-    const settings: Array<{ seq: number; serialized_bytes: number }> = [];
+    const settings: Array<{ seq: number; serialized_bytes: number; active_position?: number }> = [];
     if (limits) {
       for (const type of ["model_change", "thinking_level_change"]) {
         const rows = iterateSqliteQuerySync(
@@ -498,6 +539,7 @@ export function createSessionTranscriptActiveContextReader(
             )
             .select([
               "identity.seq",
+              "active.active_position",
               transcriptEventHeaderReadBytesSql("event").as("serialized_bytes"),
               transcriptEventModelNavigationSql(projection.database.db, "event").as(
                 "navigation_json",
@@ -515,7 +557,11 @@ export function createSessionTranscriptActiveContextReader(
           if (type === "model_change" && isTranscriptArtifactProvider(entry?.provider)) {
             continue;
           }
-          settings.push({ seq: row.seq, serialized_bytes: row.serialized_bytes + 1 });
+          settings.push({
+            seq: row.seq,
+            serialized_bytes: row.serialized_bytes + 1,
+            ...("active_position" in row ? { active_position: row.active_position } : {}),
+          });
           break;
         }
       }
@@ -549,12 +595,30 @@ export function createSessionTranscriptActiveContextReader(
     if (injectedBoundarySeq !== undefined && !contextSequences.includes(injectedBoundarySeq)) {
       injectedBoundarySeq = undefined;
     }
-    const payloadSequences = header ? [header.seq, ...contextSequences] : contextSequences;
+    const isHeld = materializeEvents
+      ? createHeldSequenceLookup(options.held, projection)
+      : undefined;
+    const heldEntries = new Map<number, TranscriptEvent>();
+    let indexedParents: Map<string, string | null> | undefined;
+    if (isHeld) {
+      const identities = new Map<number, TranscriptEvent>();
+      indexedParents = readIndexedLogicalParents(projection, contextSequences, (seq, entry) =>
+        identities.set(seq, entry),
+      );
+      const anchorSeq = selectedRows.findLast((row) => identities.has(row.event_seq))?.event_seq;
+      for (const [seq, entry] of identities) {
+        if (seq !== anchorSeq && isHeld(seq)) {
+          heldEntries.set(seq, entry);
+        }
+      }
+    }
+    const missingSequences = contextSequences.filter((seq) => !heldEntries.has(seq));
+    const payloadSequences = header ? [header.seq, ...missingSequences] : missingSequences;
     const sizes = new Map(fitted.rows.map((row) => [row.seq, row.serialized_bytes]));
     if (header) {
       sizes.set(header.seq, headerBytes);
     }
-    const payloads = new Map<number, TranscriptEvent>();
+    const payloads = new Map(heldEntries);
     let firstSelected: (typeof selectedRows)[number] | undefined;
     let anchorEntry: Record<string, unknown> | undefined;
     let injectedEntry: Record<string, unknown> | undefined;
@@ -612,8 +676,9 @@ export function createSessionTranscriptActiveContextReader(
     }
     const parents = projection.hasUnindexedPrefix
       ? readUnindexedLogicalParents(projection, contextSequences, payloads)
-      : readIndexedLogicalParents(projection, contextSequences);
-    const events = materializeEvents && header ? [payloads.get(header.seq)!] : [];
+      : (indexedParents ?? readIndexedLogicalParents(projection, contextSequences));
+    const events: TranscriptEvent[] =
+      materializeEvents && header ? [payloads.get(header.seq)!] : [];
     const rows = contextSequences.map((seq) => ({ event: payloads.get(seq)!, seq }));
     const opaqueParents = new Map<string, string | null>();
     let previousId: unknown;
@@ -632,7 +697,7 @@ export function createSessionTranscriptActiveContextReader(
         previousId = entry.id;
       }
       if (materializeEvents) {
-        events.push(event);
+        events.push(heldEntries.has(seq) ? undefined : event);
       }
     }
 
@@ -663,20 +728,28 @@ export function createSessionTranscriptActiveContextReader(
     if (activeLeafEntryId && previousId !== activeLeafEntryId) {
       opaqueParents.set(activeLeafEntryId, typeof previousId === "string" ? previousId : null);
     }
+    const omittedPosition = selectedRows.reduce(
+      (newest, row) => (sizes.has(row.event_seq) ? newest : Math.max(newest, row.active_position)),
+      selection.omittedRow === undefined
+        ? -1
+        : selection.omittedRow.active_position - Number(sizes.has(selection.omittedRow.event_seq)),
+    );
     const firstKeptRanges = readBoundedRetentionRanges(
       projection,
       rows,
       header ? 1 : 0,
       new Set(settings.filter((row) => !selectedBySeq.has(row.seq)).map((row) => row.seq)),
+      omittedPosition,
+      new Map([
+        ...selectedRows.map((row) => [row.event_seq, row.active_position] as const),
+        ...dependencyCandidates.map((row) => [row.seq, row.activePosition] as const),
+        ...settings.flatMap((row) =>
+          row.active_position === undefined ? [] : [[row.seq, row.active_position] as const],
+        ),
+        ...(boundary ? [[boundary.seq, boundary.active_position] as const] : []),
+      ]),
     );
-    const omittedAfterBoundary =
-      boundary &&
-      ((selection.omittedRow !== undefined &&
-        selection.omittedRow.active_position > boundary.active_position) ||
-        (fitted.truncated &&
-          selectedRows.some(
-            (row) => row.active_position > boundary.active_position && !sizes.has(row.event_seq),
-          )));
+    const omittedAfterBoundary = boundary && omittedPosition > boundary.active_position;
     const version = projection.version;
     consume(
       [

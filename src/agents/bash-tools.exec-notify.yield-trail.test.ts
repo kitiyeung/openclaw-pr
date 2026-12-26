@@ -5,7 +5,11 @@ import { writeSessionEntry } from "../config/sessions/session-accessor.sqlite-en
 import { openOpenClawAgentDatabase } from "../state/openclaw-agent-db.js";
 import { openOpenClawStateDatabase } from "../state/openclaw-state-db.js";
 import { withOpenClawTestState } from "../test-utils/openclaw-test-state.js";
-import { addSession, markProcessAwaitedByYield } from "./bash-process-registry.js";
+import {
+  addSession,
+  markProcessAwaitedByYield,
+  waitForExecYieldWake,
+} from "./bash-process-registry.js";
 import { createProcessSessionFixture } from "./bash-process-registry.test-helpers.js";
 import { resetProcessRegistryForTests } from "./bash-process-registry.test-support.js";
 import { maybeNotifyOnExit, prepareExecExitNotification } from "./bash-tools.exec-notify.js";
@@ -62,6 +66,15 @@ it("logs ids when a yielded session's command exit wake is handed to delivery", 
         ),
       ]);
       expect(lines.join("\n")).not.toContain("secret-command-text");
+
+      const request = new AbortController();
+      const reply = { finals: [], send: vi.fn(), deliver: vi.fn() };
+      const waiting = waitForExecYieldWake("yielded-run", sessionKey, request.signal, reply);
+      const [, options] = enqueue.mock.calls[0]!;
+      expect([...options.readYieldedSourceReplies()]).toEqual([reply]);
+      request.abort();
+      await waiting;
+      expect([...options.readYieldedSourceReplies()]).toEqual([]);
     } finally {
       resetProcessRegistryForTests();
     }

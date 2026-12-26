@@ -11,7 +11,11 @@ import {
   setReplyPayloadMetadata,
 } from "../reply-payload.js";
 import { settleReplyPendingFinalDelivery } from "./dispatch-from-config.pending-final.js";
-import type { SessionEventOptions, SessionEventTarget } from "./session-event-contract.js";
+import type {
+  SessionEventOptions,
+  SessionEventTarget,
+  YieldedSourceReply,
+} from "./session-event-contract.js";
 import { getSessionEventRuntimeConfig } from "./session-event-target.js";
 
 type RouteReplyParams = Parameters<typeof import("./route-reply.js").routeReply>[0];
@@ -32,6 +36,9 @@ const UNCONFIRMED_ANSWER = {
   visibleReplySent: false,
   suppression: { reason: "adapter_returned_no_identity" },
 } as const;
+
+// A waiting request takes only finals, so the final must still carry what this reply holds.
+const WITHHELD_PROGRESS = { visibleReplySent: false } as const;
 
 async function prepareSessionEventDelivery(
   route: DeliveryContext,
@@ -80,6 +87,7 @@ export function createSessionEventReplyDelivery(params: {
   const runStartedAt = job?.state.runningAtMs ?? Date.now();
   let labeled = false;
   let sourceAnswered = false;
+  const buffered = new Set<YieldedSourceReply>();
   const state: {
     delivered: boolean;
     deliveryAttempted: boolean;
@@ -90,7 +98,7 @@ export function createSessionEventReplyDelivery(params: {
     deliver: (
       payload: ReplyPayload,
       kind: "tool" | "block" | "final",
-    ) => Promise<typeof UNCONFIRMED_ANSWER | undefined>;
+    ) => Promise<typeof UNCONFIRMED_ANSWER | typeof WITHHELD_PROGRESS | undefined>;
     confirmSources: () => Promise<void>;
   } = {
     delivered: false,
@@ -108,17 +116,26 @@ export function createSessionEventReplyDelivery(params: {
     },
     // A buffered answer counts only once the waiting task has stored it.
     async confirmSources() {
-      const replies = [...(params.options.readYieldedSourceReplies?.() ?? [])];
-      const results = await Promise.allSettled(
-        replies.filter((reply) => reply.finals.length).map((reply) => reply.send()),
-      );
+      const replies = [...buffered];
+      const results = await Promise.allSettled(replies.map((reply) => reply.send()));
       const failed = results.find((result) => result.status === "rejected");
-      state.delivered ||= results.some((result) => result.status === "fulfilled" && result.value);
+      const accepted = replies.filter((_, index) => {
+        const result = results[index];
+        return result?.status === "fulfilled" && result.value;
+      });
+      // One task's refused write is its own failure; another task may hold the answer.
       if (failed) {
         state.deliveryError = formatErrorMessage(failed.reason);
-      } else if (state.delivered) {
-        for (const payload of new Set(replies.flatMap((reply) => reply.finals))) {
-          await settleReplyPendingFinalDelivery(payload, "delivered", ["unknown"]);
+      }
+      if (accepted.length) {
+        state.delivered = true;
+        for (const payload of new Set(accepted.flatMap((reply) => reply.finals))) {
+          try {
+            await settleReplyPendingFinalDelivery(payload, "delivered", ["unknown"]);
+          } catch (error) {
+            // The task holds the answer. The wake must still settle, or later results wait for it.
+            state.deliveryError = formatErrorMessage(error);
+          }
         }
         if (sourceAnswered) {
           params.onDelivered?.();
@@ -142,12 +159,15 @@ export function createSessionEventReplyDelivery(params: {
       const sourceReplies = params.options.readYieldedSourceReplies?.();
       if (sourceReplies?.size) {
         if (kind === "final") {
-          sourceReplies.forEach((reply) => reply.finals.push(payload));
+          sourceReplies.forEach((reply) => {
+            reply.finals.push(payload);
+            buffered.add(reply);
+          });
           sourceAnswered ||= terminalAnswer;
           // confirmSources records the delivery once the waiting task has stored the answer.
           return UNCONFIRMED_ANSWER;
         }
-        return undefined;
+        return WITHHELD_PROGRESS;
       }
       if (!route) {
         if (
