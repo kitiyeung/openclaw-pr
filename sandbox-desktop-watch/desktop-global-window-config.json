@@ -1,0 +1,82 @@
+{
+  "gateway": {
+    "mode": "local",
+    "port": 19801,
+    "bind": "loopback",
+    "auth": {
+      "mode": "token",
+      "token": "throwaway-gw-token"
+    }
+  },
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "stub": {
+        "baseUrl": "http://127.0.0.1:19802/v1",
+        "apiKey": "stub",
+        "api": "openai-completions",
+        "models": [
+          {
+            "id": "stub",
+            "name": "stub",
+            "input": [
+              "text"
+            ]
+          }
+        ]
+      }
+    }
+  },
+  "browser": {
+    "ssrfPolicy": {
+      "dangerouslyAllowPrivateNetwork": true
+    }
+  },
+  "agents": {
+    "ownership": "explicit",
+    "defaults": {
+      "model": {
+        "primary": "stub/stub"
+      },
+      "sandbox": {
+        "mode": "all",
+        "backend": "docker",
+        "scope": "shared",
+        "workspaceAccess": "none",
+        "browser": {
+          "enabled": true,
+          "headless": false,
+          "noVncEnabled": true
+        }
+      }
+    },
+    "entries": {
+      "agent-a": {
+        "workspace": "$R/ws-a"
+      },
+      "agent-b": {
+        "workspace": "$R/ws-b"
+      }
+    }
+  },
+  "tools": {
+    "profile": "full",
+    "sandbox": {
+      "tools": {
+        "alsoAllow": [
+          "browser"
+        ]
+      }
+    }
+  },
+  "session": {
+    "scope": "global"
+  },
+  "desktop": {
+    "host": {
+      "enabled": true,
+      "port": 5900,
+      "passwordFile": "$R/vncplain"
+    }
+  }
+}

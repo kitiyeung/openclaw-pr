@@ -1,0 +1,58 @@
+== 6. The Desktop window of a global chat, two agents, Host Desktop on
+16:21:29 Gateway is up: OpenClaw 2026.12.21 (86de09d)
+16:21:41 agent-a is asked to open a page (exit 0); browser: 56b7512e399d openclaw-sbx-browser-shared, Up 3 seconds
+  pane   call    sessions.describe {"key":"agent:agent-a:main"}
+  pane   call    sessions.describe {"key":"global","agentId":"agent-a"}
+  pane   result  sessions.describe {"key":"global","agentId":"agent-a"}
+  pane   call    sessions.describe {"key":"global","agentId":"agent-a"}
+  pane   result  sessions.describe {"key":"global","agentId":"agent-a"}
+  pane   result  sessions.describe {"key":"global","agentId":"agent-a"}
+  pane   call    environments.session.status {"sessionKey":"global","agentId":"agent-a"}
+  pane   result  environments.session.status {"sandboxBrowser":null}
+  pane   call    environments.session.status {"sessionKey":"global","agentId":"agent-a","includeSandboxBrowser":true}
+  pane   call    desktop.observe {"source":{"kind":"host"},"control":false}
+  pane   result  desktop.observe {"transport":"rfb","control":false}
+  pane   result  environments.session.status {"sandboxBrowser":"sandbox:agent-a/global"}
+  pane   shows   Host Desktop; Sandbox browser button: offered
+  new-window link: /focus/desktop/session/global?agentId=agent-a
+  window call    sessions.describe {"key":"global","agentId":"agent-a"}
+  window result  sessions.describe {"key":"global","agentId":"agent-a"}
+  window call    environments.session.status {"sessionKey":"global","agentId":"agent-a"}
+  window result  environments.session.status {"sandboxBrowser":null}
+  window call    environments.session.status {"sessionKey":"global","agentId":"agent-a","includeSandboxBrowser":true}
+  window call    desktop.observe {"source":{"kind":"host"},"control":false}
+  window result  desktop.observe {"transport":"rfb","control":false}
+  window result  environments.session.status {"sandboxBrowser":"sandbox:agent-a/global"}
+  window shows   Host Desktop; Sandbox browser button: offered
+  window call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"global","agentId":"agent-a"},"control":false}
+  window result  desktop.observe {"transport":"rfb","control":false}
+  window shows   the sandbox browser; Sandbox browser button: offered
+  window call    desktop.observe {"source":{"kind":"host"},"control":false}
+  window result  desktop.observe {"transport":"rfb","control":false}
+  window shows   Host Desktop; Sandbox browser button: offered
+  the same link as the earlier head builds it: /focus/desktop/session/global
+  old    call    sessions.describe {"key":"global"}
+  old    result  sessions.describe ERROR Multiple agents are configured, but session key "global" has no explicit owner. Pass agentId or use an agent-prefixed session key.
+  old    call    sessions.describe {"key":"global"}
+  old    result  sessions.describe ERROR Multiple agents are configured, but session key "global" has no explicit owner. Pass agentId or use an agent-prefixed session key.
+  old    shows   Back Couldn’t load desktop sources. Try again. Multiple agents are configured, but session key "global" has no explicit owner. Pass agentId or use an agent-prefixed session key. Retry
+16:22:18 Gateway stopped
+
+== 7. The Gateway reaches Docker through a TCP endpoint, Host Desktop off
+16:22:28 Gateway is up: OpenClaw 2026.12.21 (86de09d)
+16:23:10 agent-a is asked to open a page (exit 0); browser: d2034dc252fa openclaw-sbx-browser-shared, Up 4 seconds
+16:23:10 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"global","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"global","agentId":"agent-a","includeSandboxBrowser":true}
+  result  environments.session.status {"sandboxBrowser":"sandbox:agent-a/global"}
+  call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"global","agentId":"agent-a"},"control":false}
+  result  desktop.observe ERROR Desktop can show the sandbox browser only when the Gateway reaches Docker through a local Unix socket. The Gateway's Docker host or context names another kind of endpoint. Run the Gateway on the Docker host with a local Docker socket, then reopen Desktop.
+  pane    text: Sandbox browser Reconnect Couldn’t connect to the desktop Desktop can show the sandbox browser only when the Gateway reaches Docker through a local Unix socket. The Gateway's Docker host or context names another kind of endpoint. Run the Gateway on the Docker host with a local Docker socket, then reopen Desktop.
+16:23:18 the browser is removed: ''
+16:23:18 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"global","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"global","agentId":"agent-a","includeSandboxBrowser":true}
+  pane    text: Desktop access is off on the computer running OpenClaw. This panel connects to that computer, not the device running your browser. A desktop is available Enable it to view and control the screen of the machine running your Gateway. The desktop server may also be accessible to other devices on your network. The desktop server uses its own password. You may be asked to sign in after enabling access. Enable desktop access in OpenClaw Applies without restarting the Gateway.
+16:23:47 Gateway stopped
