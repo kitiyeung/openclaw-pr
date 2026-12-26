@@ -727,6 +727,7 @@ export function markExited(
 
 export function settleExecSessionFinalization(session: ProcessSession): void {
   session.finalizing = false;
+  settleUnreadExit(session);
   if (!pendingYieldWakes.has(session)) {
     releaseYieldWaiter(session);
   }
@@ -905,7 +906,7 @@ export type TaskCommandOwner = Pick<
 >;
 
 type PrunedExit = TaskCommandOwner &
-  Pick<ProcessSession, "exitCode" | "exitSignal"> & {
+  Pick<ProcessSession, "exitCode" | "exitSignal" | "cleanupUncertain" | "finalizationFailed"> & {
     label: string;
     id: string;
     endedAt: number;
@@ -967,6 +968,8 @@ function rememberUnreadExit(session: ProcessSession & { endedAt: number; expires
     id: session.id,
     exitCode: session.exitCode,
     exitSignal: session.exitSignal,
+    cleanupUncertain: session.cleanupUncertain,
+    finalizationFailed: session.finalizationFailed,
     endedAt: session.endedAt,
     expiresAt: session.expiresAt,
   };
@@ -976,6 +979,17 @@ function rememberUnreadExit(session: ProcessSession & { endedAt: number; expires
   nextUnreadExpiry = Math.min(nextUnreadExpiry, summary.expiresAt);
   if (exits.size > MAX_UNREAD_EXITS_PER_SCOPE) {
     exits.delete(exits.keys().next().value!);
+  }
+}
+
+function settleUnreadExit(session: ProcessSession) {
+  const order = processSessionStartOrders.get(session)!;
+  for (const exits of unreadExits.values()) {
+    const exit = exits.get(order);
+    if (exit) {
+      exit.cleanupUncertain = session.cleanupUncertain;
+      exit.finalizationFailed = session.finalizationFailed;
+    }
   }
 }
 

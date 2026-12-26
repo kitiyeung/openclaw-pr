@@ -219,10 +219,10 @@ export function describeEndedTaskCommands(
     section("Command status:", status, (session) => {
       const ranUntil = session.endedAt ?? Date.now();
       return `ran ${formatDurationCompact(ranUntil - session.startedAt) ?? "0s"}, ${
-        "label" in session
-          ? `exited, ${renderExecExitLabel(session)}`
-          : session.cleanupUncertain || session.finalizationFailed
-            ? "stop not confirmed"
+        session.cleanupUncertain || session.finalizationFailed
+          ? "stop not confirmed"
+          : "label" in session
+            ? `exited, ${renderExecExitLabel(session)}`
             : session.exited
               ? isConfirmedRequestedStop(session)
                 ? "stopped"

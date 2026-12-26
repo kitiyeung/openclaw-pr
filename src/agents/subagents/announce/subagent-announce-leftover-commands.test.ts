@@ -12,6 +12,7 @@ import {
   listFinishedSessions,
   markBackgrounded,
   markExited,
+  settleExecSessionFinalization,
   type ProcessSession,
 } from "../../bash-process-registry.js";
 import { createProcessSessionFixture } from "../../bash-process-registry.test-helpers.js";
@@ -214,6 +215,24 @@ it("lists an evicted command that exited at task end under its status", async ()
   const text = await readFindings();
   expect(text).toMatch(/Command status:\n- pnpm lint \(ran \w+, exited, code 3\)/);
   expect(text).not.toContain("never received the result");
+});
+
+it("keeps an unconfirmed stop on evicted commands that exited at task end", async () => {
+  const survivors = startCommand("survivors", "pnpm survivors", startedAt);
+  survivors.cleanupUncertain = true;
+  exitCommand(survivors, 0, endedAt);
+  const finalizing = startCommand("finalizing", "pnpm finalizing", startedAt + 1);
+  finalizing.finalizing = true;
+  exitCommand(finalizing, 0, endedAt);
+  finishUnrelatedCommands(50);
+  expect(getFinishedSession(finalizing.id)).toBeUndefined();
+  finalizing.finalizationFailed = true;
+  settleExecSessionFinalization(finalizing);
+
+  const text = await readFindings();
+
+  expect(text).toMatch(/- pnpm survivors \(ran \w+, stop not confirmed\)/);
+  expect(text).toMatch(/- pnpm finalizing \(ran \w+, stop not confirmed\)/);
 });
 
 it("frees the place of a subagent whose evicted exits were all read", async () => {
