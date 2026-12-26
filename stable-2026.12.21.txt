@@ -1,0 +1,11 @@
+[stable-2026.12.21] 2026.12.21, node v24.24.0, 60 MB chat, 5 messages/s
+[stable-2026.12.21] first index, chat quiet: marker searchable after 43.8 s
+[stable-2026.12.21] warm: the index pass started 30.1 s after the message
+[stable-2026.12.21] warm: 87 messages in 20 s from the start of the read; marker searchable after 96.7 s; failed updates 1
+[stable-2026.12.21] warm: message sent after the read searchable after 35.2 s (next update)
+[stable-2026.12.21]   log: session update failed: Session transcript 612eaeef-3315-4878-b50a-bc12746f70f0 changed during a sliced export
+[stable-2026.12.21] restart: the index pass started 30.0 s after the message
+[stable-2026.12.21] restart: 84 messages in 20 s from the start of the read; marker searchable after 97.3 s; failed updates 1
+[stable-2026.12.21] restart: message sent after the read searchable after 36.0 s (next update)
+[stable-2026.12.21]   log: session update failed: Session transcript 612eaeef-3315-4878-b50a-bc12746f70f0 changed during a sliced export
+[stable-2026.12.21] state /tmp/oc-YPLW0B

@@ -1,0 +1,9 @@
+[head-d0d0c8dd285] 2026.12.19, node v24.24.0, 60 MB chat, 5 messages/s
+[head-d0d0c8dd285] first index, chat quiet: marker searchable after 45.3 s
+[head-d0d0c8dd285] warm: the index pass started 30.2 s after the message
+[head-d0d0c8dd285] warm: 87 messages in 20 s from the start of the read; marker searchable after 36.3 s; failed updates 0
+[head-d0d0c8dd285] warm: message sent after the read searchable after 35.7 s (next update)
+[head-d0d0c8dd285] restart: the index pass started 30.0 s after the message
+[head-d0d0c8dd285] restart: 88 messages in 20 s from the start of the read; marker searchable after 36.5 s; failed updates 0
+[head-d0d0c8dd285] restart: message sent after the read searchable after 36.0 s (next update)
+[head-d0d0c8dd285] state /tmp/oc-eL6aXn
