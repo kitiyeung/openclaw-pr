@@ -30,6 +30,7 @@ type DesktopSessionContext = {
   embedded: boolean;
   requestedSource: DesktopTarget;
   sessionKey: string | null;
+  sessionAgentId?: string;
   suppliedEnvironments: readonly EnvironmentSummary[] | null;
 };
 
@@ -143,7 +144,6 @@ export class DesktopSessionOwner {
                 resolution.isCurrent() &&
                 target !== undefined &&
                 (target === null || target !== current) &&
-                // A sandbox view closes with its browser; a failed lookup must not close it.
                 !(target === "gateway" && current && sandboxDesktopSource(current))
               ) {
                 this.onTargetChange(findOtherSource ? undefined : target);
@@ -330,7 +330,6 @@ export class DesktopSessionOwner {
     }
   }
 
-  /** Keeps the chat's other source on offer when a view opens one exact source. */
   private describeSource(
     client: GatewayBrowserClient | null,
     target: string | null | undefined,
@@ -352,7 +351,8 @@ export class DesktopSessionOwner {
   }
 
   resolveTarget(resolvedSessionTarget?: string | null, refresh = false) {
-    const { client, sessions, sessionKey, requestedSource, documentMode } = this.context;
+    const { client, sessions, sessionKey, sessionAgentId, requestedSource, documentMode } =
+      this.context;
     if (!client) {
       return undefined;
     }
@@ -363,6 +363,7 @@ export class DesktopSessionOwner {
       client === this.context.client &&
       sessions === this.context.sessions &&
       sessionKey === this.context.sessionKey &&
+      sessionAgentId === this.context.sessionAgentId &&
       documentMode === this.context.documentMode &&
       this.context.available &&
       sameDesktopTarget(requestedSource, this.context.requestedSource);
@@ -373,8 +374,10 @@ export class DesktopSessionOwner {
     const selection =
       target === undefined && documentMode && sessionKey !== null && sessions
         ? sessions
-            .describe({ key: sessionKey }, { client, refresh })
-            .then(({ session }) => resolveChatPaneDesktopTarget(session ?? undefined))
+            .describe({ key: sessionKey, agentId: sessionAgentId }, { client, refresh })
+            .then(({ session }) =>
+              resolveChatPaneDesktopTarget(session ?? undefined, sessionAgentId),
+            )
         : (target ?? (sessionKey !== null ? null : undefined));
     return {
       read: async (): Promise<DesktopTargetResolution> => {

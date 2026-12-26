@@ -43,7 +43,6 @@ export function warnSandboxBrowserLookupFailed(
   context: Pick<GatewayRequestHandlerOptions["context"], "logGateway">,
   error: unknown,
 ) {
-  // A log line is short, so it holds the cause and not the text that the operator already sees.
   const cause = error instanceof Error ? (error.cause ?? error) : error;
   context.logGateway.warn(`sandbox browser lookup failed: ${formatForLog(cause)}`);
 }
@@ -159,6 +158,12 @@ export async function resolveSessionEnvironmentCaller(
       }
       const cfg = context.getRuntimeConfig();
       const facts = read.readCurrent(cfg);
+      if (
+        facts.target?.entry.sessionId !== identity.sessionId ||
+        facts.target.entry.lifecycleRevision !== identity.sessionLifecycleRevision
+      ) {
+        throw new Error("Conversation identity changed before the environment operation");
+      }
       if (!owner) {
         const sharing = prepareProjectedSessionSharing({
           cfg,
@@ -306,23 +311,25 @@ export const environmentsSessionHandlers: GatewayRequestHandlers = {
               sandboxDesktopEnvironment,
             } = await import("../desktop/sandbox-source.js");
             const entry = await caller.loadEntry();
-            const target = await resolveSandboxDesktopTarget({
+            const offered = await resolveSandboxDesktopTarget({
               config: context.getRuntimeConfig(),
               ...caller.identity,
               entry,
               placementService: context.workerSessionPlacementService,
               assertCurrent: caller.assertCurrent,
-            }).catch((error: unknown) => {
-              // It stays on offer, because opening it gives the operator the reason.
-              if (error instanceof SandboxBrowserLookupError) {
-                if (error.cause) {
-                  warnSandboxBrowserLookupFailed(context, error);
+            }).then(
+              (target) => !("refusal" in target),
+              (error: unknown) => {
+                if (error instanceof SandboxBrowserLookupError) {
+                  if (error.cause) {
+                    warnSandboxBrowserLookupFailed(context, error);
+                  }
+                  return true;
                 }
-                return true;
-              }
-              throw error;
-            });
-            if (target) {
+                throw error;
+              },
+            );
+            if (offered) {
               sandboxBrowser = {
                 sessionId: caller.identity.sessionId,
                 environment: sandboxDesktopEnvironment(caller.identity),

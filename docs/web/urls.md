@@ -225,7 +225,7 @@ A focus route shows one surface without the sidebar and application chrome. It d
 /focus/desktop/control/session/<encodedExactSessionKey>
 ```
 
-Encode desktop source and session-key values with `encodeURIComponent`. `control` requests initial control; it does not grant it. Each target keeps the authentication, permission, and capability checks of its normal surface. Do not put credentials in these URLs.
+Encode desktop source and session-key values with `encodeURIComponent`. Add `?agentId=<agentId>` to a session route when the session key names no agent, such as `global`. `control` requests initial control; it does not grant it. Each target keeps the authentication, permission, and capability checks of its normal surface. Do not put credentials in these URLs.
 
 `/focus` alone and unsupported targets show an error. The older `/?view=terminal` form still redirects to `/focus/terminal`, only at the application root; the old desktop and dashboard query forms are not accepted.
 
