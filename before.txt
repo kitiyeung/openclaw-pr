@@ -1,0 +1,10 @@
+== stable-2026.12.21 / slot-only: agents told to set up memory: main, reader
+== stable-2026.12.21 / entry-enabled: agents told to set up memory: main, reader
+== stable-2026.12.21 / entry-disabled: agents told to set up memory: main, reader
+== stable-2026.12.21 / denied: agents told to set up memory: main, reader
+== stable-2026.12.21 / no-kind: agents told to set up memory: main, reader
+== stable-2026.12.21 / slot-none: agents told to set up memory: main, reader
+== stable-2026.12.21 / workspace-slot-only: agents told to set up memory: main, reader
+== stable-2026.12.21 / workspace-enabled: agents told to set up memory: main, reader
+== stable-2026.12.21 / slot-only, plain doctor: 'Memory system not found' lines: 2; 'Workspace' box: 7
+== stable-2026.12.21 / plain doctor, default config, empty workspace:

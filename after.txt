@@ -1,0 +1,10 @@
+== head-5809b724dc6 / slot-only: agents told to set up memory: none
+== head-5809b724dc6 / entry-enabled: agents told to set up memory: none
+== head-5809b724dc6 / entry-disabled: agents told to set up memory: main, reader
+== head-5809b724dc6 / denied: agents told to set up memory: main, reader
+== head-5809b724dc6 / no-kind: agents told to set up memory: main, reader
+== head-5809b724dc6 / slot-none: agents told to set up memory: none
+== head-5809b724dc6 / workspace-slot-only: agents told to set up memory: main, reader
+== head-5809b724dc6 / workspace-enabled: agents told to set up memory: reader
+== head-5809b724dc6 / slot-only, plain doctor: 'Memory system not found' lines: 0; 'Workspace' box: 5
+== head-5809b724dc6 / plain doctor, default config, empty workspace:
