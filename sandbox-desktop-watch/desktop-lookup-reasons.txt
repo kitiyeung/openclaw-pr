@@ -1,0 +1,66 @@
+== 8. A paused container that only has the name of the sandbox browser, Host Desktop off
+17:25:32 Gateway is up: OpenClaw 2026.12.21 (8917b65)
+17:25:46 agent-a is asked to open a page (exit 0): "calls":1,"tools":["browser"],"failures":0; browser: 217c5b190dc4 openclaw-sbx-browser-shared, Up 4 seconds
+17:25:46 an unrelated container: 666bceb69a7b openclaw-sbx-browser-shared, Up Less than a second (Paused)
+17:25:46 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a","includeSandboxBrowser":true}
+  pane    text: Desktop access is off on the computer running OpenClaw. This panel connects to that computer, not the device running your browser. Set up a desktop server Set up a password-protected VNC server on the Gateway host, or a managed desktop on Linux. Then check again. The desktop server may also be accessible to other devices on your network. Check again
+17:26:17 agent-a is asked to open a page (exit 0): "calls":1,"tools":["browser"],"failures":0; browser: 74c97a40de3d openclaw-sbx-browser-shared, Up 1 second
+17:26:17 the agent's own browser: 74c97a40de3d openclaw-sbx-browser-shared, Up 1 second (Paused)
+17:26:17 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a","includeSandboxBrowser":true}
+  result  environments.session.status {"sandboxBrowser":"sandbox:agent:agent-a:main"}
+  call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"agent:agent-a:main"},"control":false}
+  result  desktop.observe ERROR The sandbox browser is paused. Reopen Desktop when it runs again.
+  pane    text: Sandbox browser Reconnect Couldn’t connect to the desktop The sandbox browser is paused. Reopen Desktop when it runs again.
+17:26:25 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a","includeSandboxBrowser":true}
+  result  environments.session.status {"sandboxBrowser":"sandbox:agent:agent-a:main"}
+  call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"agent:agent-a:main"},"control":false}
+  result  desktop.observe {"transport":"rfb","control":false,"wsPath":"<redacted>"}
+  stream  /desktop/observe?token=<redacted> opened
+  stream  viewer frames arrive
+  pane    shows the sandbox browser, view-only
+17:26:35 Gateway stopped
+== 9. The Gateway runs in a container (host networking); a sandbox folder goes missing
+17:26:45 Gateway is up in container gateway-in-container
+17:26:57 agent-a is asked to open a page (exit 0): "calls":1,"tools":["browser"],"failures":0; browser: 9aa613ff9446 openclaw-sbx-browser-shared, Up 3 seconds
+17:26:57 the browser's workspace folder: $R/state/sandboxes
+17:26:57 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a","includeSandboxBrowser":true}
+  result  environments.session.status {"sandboxBrowser":"sandbox:agent:agent-a:main"}
+  call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"agent:agent-a:main"},"control":false}
+  result  desktop.observe {"transport":"rfb","control":false,"wsPath":"<redacted>"}
+  stream  /desktop/observe?token=<redacted> opened
+  stream  viewer frames arrive
+  pane    shows the sandbox browser, view-only
+17:27:06 the folder is moved away; browser: 9aa613ff9446 openclaw-sbx-browser-shared, Up 12 seconds
+17:27:06 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a","includeSandboxBrowser":true}
+  result  environments.session.status {"sandboxBrowser":"sandbox:agent:agent-a:main"}
+  call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"agent:agent-a:main"},"control":false}
+  result  desktop.observe ERROR A folder that the sandbox browser uses is missing on the Gateway, so Desktop cannot show the browser. Restore the folder, or ask the Gateway administrator to do it, then reopen Desktop. The Gateway log names it after `sandbox browser lookup failed`.
+  pane    text: Sandbox browser Reconnect Couldn’t connect to the desktop A folder that the sandbox browser uses is missing on the Gateway, so Desktop cannot show the browser. Restore the folder, or ask the Gateway administrator to do it, then reopen Desktop. The Gateway log names it after `sandbox browser lookup failed`.
+2026-12-26T17:27:10.366+00:00 [gateway] sandbox browser lookup failed: Error: ENOENT: no such file or directory, lstat '$R/state/sandboxes': code=ENOENT
+17:27:13 the folder is back
+17:27:13 open the Desktop pane in the chat of agent-a
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a"}
+  result  environments.session.status {"sandboxBrowser":null}
+  call    environments.session.status {"sessionKey":"agent:agent-a:main","agentId":"agent-a","includeSandboxBrowser":true}
+  result  environments.session.status {"sandboxBrowser":"sandbox:agent:agent-a:main"}
+  call    desktop.observe {"source":{"kind":"sandbox","sessionKey":"agent:agent-a:main"},"control":false}
+  result  desktop.observe {"transport":"rfb","control":false,"wsPath":"<redacted>"}
+  stream  /desktop/observe?token=<redacted> opened
+  stream  viewer frames arrive
+  pane    shows the sandbox browser, view-only
+17:27:22 Gateway stopped
