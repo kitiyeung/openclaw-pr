@@ -89,11 +89,12 @@ function projectionTarget(input: SessionHistoryWorkerPreparedInput) {
 export function runSessionBranchSummaryWorkerRequest(
   request: SessionBranchSummaryReadRequest,
   signal?: AbortSignal,
+  onDispatch?: () => void,
 ) {
   const { database, ...read } = request;
   return withSessionHistoryWorkerDatabase(
     database,
-    (owner) => owner.readBranchSummaries({ request: read }, signal),
+    (owner) => owner.readBranchSummaries({ request: read }, signal, onDispatch),
     sessionStoreLane,
   );
 }
