@@ -24,6 +24,7 @@ import { resolveCronAuthRecovery } from "../../cron/run-auth-recovery.js";
 import { resolveCronRunToolsAllow } from "../../cron/tools-allow.js";
 import { hasInternalHookListeners } from "../../hooks/internal-hooks.js";
 import { sha256Base64Url } from "../../infra/crypto-digest.js";
+import { formatErrorMessage } from "../../infra/errors.js";
 import { setExecRequestOwnersUnansweredUserReply } from "../../infra/exec-request-context.js";
 import { isOperatorAuthorityUnavailable } from "../../infra/operator-authority-error.js";
 import type { SourceDeliveryOutcome } from "../../infra/outbound/source-delivery-plan.types.js";
@@ -78,6 +79,7 @@ import type {
   SessionEventOutcome,
   SessionEventReceipt,
   SessionEventTarget,
+  YieldedSourceReply,
 } from "./session-event-contract.js";
 import { createSessionEventReplyDelivery } from "./session-event-delivery.js";
 import { narrowSessionEventSettings } from "./session-event-policy-inheritance.js";
@@ -600,22 +602,38 @@ export function enqueueSessionEventForHost(
     onDelivered: () => setExecRequestOwnersUnansweredUserReply(input.execRequestOwners, false),
   });
   const deliver = delivery.deliver;
-  const sources = () => [...(options.readYieldedSourceReplies?.() ?? [])];
-  let handedOff = false;
+  let handedOver: YieldedSourceReply[] = [];
+  const sources = () =>
+    handedOver.length ? handedOver : [...(options.readYieldedSourceReplies?.() ?? [])];
   const answerSourcesOr = (fallback: QueuedFollowupReplyDelivery): QueuedFollowupReplyDelivery =>
     Object.assign(
       async (batch: QueuedFollowupReplyBatch) => {
-        if (!handedOff || !sources().length) {
+        if (!handedOver.length) {
           return fallback(batch);
         }
-        await Promise.all(sources().map(async (reply) => reply.deliver(batch)));
+        const results = await Promise.allSettled(
+          handedOver.map(async (reply) => reply.deliver(batch)),
+        );
+        const visibleReplySent = results.some(
+          (result) => result.status === "fulfilled" && result.value.visibleReplySent,
+        );
+        for (const result of results) {
+          if (result.status === "fulfilled") {
+            continue;
+          }
+          if (!visibleReplySent) {
+            throw result.reason;
+          }
+          log.warn(`One waiting request refused the answer: ${formatErrorMessage(result.reason)}`);
+        }
+        return { visibleReplySent };
       },
       {
         ownsCompletion: (channel: string | undefined) =>
           sources().some((reply) => reply.deliver.ownsCompletion?.(channel)),
         onYielded: (runId: string) => {
-          handedOff = true;
-          sources().forEach((reply) => reply.deliver.onYielded?.(runId));
+          handedOver = sources();
+          handedOver.forEach((reply) => reply.deliver.onYielded?.(runId));
         },
       },
     );
