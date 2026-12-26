@@ -8,6 +8,8 @@ import { resolveDockerEnvPolicyEpoch } from "./sanitize-env-vars.js";
 import type { SandboxConfig, SandboxDockerConfig } from "./types.js";
 import { SANDBOX_MOUNT_FORMAT_VERSION } from "./workspace-mounts.js";
 
+export const SANDBOX_BROWSER_AGENT_WORKSPACE_LABEL = "openclaw.agentWorkspaceDir";
+
 export function computeSandboxBrowserRuntimeHash(params: {
   cfg: SandboxConfig;
   docker: SandboxDockerConfig;
