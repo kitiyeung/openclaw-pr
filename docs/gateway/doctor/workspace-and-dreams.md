@@ -12,7 +12,7 @@ read_when:
     Doctor persists any config changes and stamps wizard metadata to record the doctor run.
   </Accordion>
   <Accordion title="19. Workspace tips (backup + memory system)">
-    Doctor suggests a workspace memory system when missing and prints a backup tip if the workspace is not already under git.
+    Doctor notes a missing optional `MEMORY.md`, and suggests a backup when the workspace is not in git. It skips the memory note for an agent with memory search off, when `plugins.slots.memory` is `none`, and when that slot selects another memory plugin whose manifest and enablement allow it to load. A load failure of that plugin is reported separately. See [Agent workspace](/concepts/agent-workspace).
 
     When both `MEMORY.md` and legacy `memory.md` exist, `doctor --fix` can archive and merge the legacy file. Invalid UTF-8 leaves both files unchanged before archiving. If a file becomes invalid during archiving, Doctor leaves the canonical file unwritten and reports the preserved archive. Keep the original bytes, convert a copy to UTF-8, and restore the legacy file from the archive if needed before retrying.
 
